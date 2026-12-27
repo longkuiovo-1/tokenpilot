@@ -39,7 +39,7 @@ struct GuardEngine {
       fingerprint(String(code ?? 0) + "|" + text)
     )
   }
-  func handle(_ p: Map) throws -> Map {
+  func handle(_ p: Map, schedule: ((PendingLog) -> Void)? = nil) throws -> Map {
     guard let event = p["hook_event_name"] as? String, hookEvents.contains(event),
       let session = p["session_id"] as? String, !session.isEmpty
     else { return [:] }
@@ -51,11 +51,7 @@ struct GuardEngine {
       let category = Forecast.category(prompt)
       let samples = (cached?.count == 3 ? cached?[category] : nil) ?? []
       let forecast = Forecast(prompt, history: samples)
-      let preserve =
-        prompt.range(
-          of:
-            #"(?i)\[TP:RAW\]|不要(?:压缩|折叠|去重)|逐行原样|原始日志|原封不动|完整原文|逐行输出|不要删减|verbatim|uncompressed|raw logs?"#,
-          options: .regularExpression) != nil
+      let preserve = prompt.requiresVerbatim
       let input = prompt.estimate
       let message =
         "TokenPilot · 输入约 " + brief(input) + " · 整轮粗估 " + forecast.range
@@ -150,6 +146,25 @@ struct GuardEngine {
           ) { $0.addReduction(count) }
           return ["continue": false, "stopReason": cut.output]
         }
+        if let schedule, let raw, run.preserve == false, db.foldLogs != false, run.assisted != true,
+          let permitted = db.approvedLog, permitted == ApprovedLog(file.url),
+          let selection = Selection(raw, log: true)
+        {
+          if let text = selection.reuse(db.logSelection) {
+            run.assisted = true
+            db.noteAssist(
+              key, reply: nil, reduction: raw.estimate - text.estimate,
+              bytes: raw.utf8.count - text.utf8.count, reused: true, message: "日志已筛选")
+            return ["continue": false, "stopReason": text]
+          }
+          guard (db.daily[ActivityData.day(Date())]?.assisted?.attempts ?? 0) < 6 else {
+            return [:]
+          }
+          run.assisted = true
+          db.record(key, "已选日志 · 请求 DeepSeek 筛选") { $0.track(Assisted(attempts: 1)) }
+          schedule(
+            PendingLog(file: permitted, generation: run.generation, key: key, selection: selection))
+        }
       }
       if status.failed {
         let signature = call + status.signature
@@ -177,5 +192,14 @@ struct GuardEngine {
       if current.paused == nil { return [:] }
     }
     return deny(paused)
+  }
+}
+
+extension String {
+  var requiresVerbatim: Bool {
+    range(
+      of:
+        #"(?i)\[TP:RAW\]|不要(?:压缩|折叠|去重)|逐行原样|原始日志|原封不动|完整原文|逐行输出|不要删减|verbatim|uncompressed|raw logs?"#,
+      options: .regularExpression) != nil
   }
 }

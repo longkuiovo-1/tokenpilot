@@ -213,8 +213,11 @@ struct Overview: View {
           footer: hasWeek ? "缓存命中 " + brief(week.cached) + " 输入 tokens" : "尚无本地用量记录",
           icon: "calendar", color: mint)
         Metric(
-          title: "今日 DeepSeek · 手动", value: number(today.reduce(0) { $0 + $1.total }),
-          footer: today.isEmpty ? "未调用 · 自动保护仅在本地运行" : "本应用共 \(today.count) 次调用", icon: "sparkles",
+          title: "今日 DeepSeek", value: number(today.reduce(0) { $0 + $1.total }),
+          footer: today.isEmpty
+            ? "尚未收到用量回执"
+            : "自动 \(today.filter { $0.mode.hasPrefix("自动") }.count) 次 · 共 \(today.count) 次调用",
+          icon: "sparkles",
           color: blue)
       }
       HStack(alignment: .top, spacing: 14) {

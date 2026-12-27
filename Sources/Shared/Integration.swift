@@ -40,6 +40,11 @@ struct Integration {
   }
   func set(enabled: Bool, source: URL) throws {
     let fm = FileManager.default
+    if !enabled && helper == Self.current.helper
+      && fm.fileExists(atPath: ActivityStore.local.file.path)
+    {
+      try ActivityStore.local.update { $0.approvedLog = nil }
+    }
     let url = config
     let directory = url.deletingLastPathComponent()
     let error = PilotError("配置为链接或格式不兼容，已停止写入。请检查 " + url.lastPathComponent)
@@ -62,7 +67,8 @@ struct Integration {
       groups.removeAll { ($0["hooks"] as? [Map])?.isEmpty == true }
       if enabled {
         let item: Map = [
-          "type": "command", "command": command, "timeout": event == "PreToolUse" ? 75 : 5,
+          "type": "command", "command": command,
+          "timeout": event == "PreToolUse" ? 75 : (event == "PostToolUse" ? 15 : 5),
         ]
         var group: Map = ["hooks": [item]]
         if event.contains("Tool") { group["matcher"] = ".*" }

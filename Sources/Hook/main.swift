@@ -7,6 +7,28 @@ func respond(_ value: Map) -> Never {
   exit(0)
 }
 let action = CommandLine.arguments.dropFirst().first
+if action == "run" || action == "preview" {
+  do { exit(try await submit(Array(CommandLine.arguments.dropFirst()))) } catch {
+    diagnostic("任务未提交 · " + error.localizedDescription)
+    exit(1)
+  }
+}
+if action == nil || action == "--help" || action == "help" {
+  print(
+    """
+    tokenpilot-hook install | status | uninstall
+    tokenpilot-hook preview [--deepseek] < task.txt
+    tokenpilot-hook run [--deepseek] < task.txt
+    预览只输出文本。run 将正文交给 codex exec。--deepseek 允许向 DeepSeek 发送候选行并按量计费。
+    """)
+  exit(0)
+}
+if action == "authorize" {
+  do {
+    _ = try Vault.read()
+    exit(0)
+  } catch { exit(1) }
+}
 if action == "status" {
   do {
     let data = try ActivityStore.local.read()
@@ -19,9 +41,10 @@ if action == "status" {
     }
     for days in [1, 7] {
       let counts = PeriodReport(days: days, activity: data, pairs: []).counts
+      let ds = counts.assisted ?? Assisted()
       print(
         (days == 1 ? "今日" : "近 7 天")
-          + " · 压缩 \(counts.reduced.calls) 次，折叠 \(counts.reduced.lines) 行，减少 \(counts.reduced.savedBytes) 字节，预计少输入 \(counts.reduced.estimated) tokens，拦截重复读取 \(counts.skipped) 次，暂停 \(counts.pauses) 次"
+          + " · 压缩 \(counts.reduced.calls) 次，折叠 \(counts.reduced.lines) 行，减少 \(counts.reduced.savedBytes) 字节，预计少输入 \(counts.reduced.estimated) tokens，拦截重复读取 \(counts.skipped) 次，暂停 \(counts.pauses) 次 · DeepSeek 回执 \(ds.replies) 次，复用 \(ds.reused) 次，采用 \(ds.adopted) 次，实耗 \(ds.tokens) tokens"
       )
     }
     exit(0)
@@ -52,5 +75,8 @@ do {
   { body.append(part) }
   guard body.count < 16_777_216, let input = try JSONSerialization.jsonObject(with: body) as? Map
   else { respond([:]) }
-  respond(try GuardEngine(store: .local).handle(input))
+  var pending: PendingLog?
+  let output = try GuardEngine(store: .local).handle(input) { pending = $0 }
+  if let pending { respond(try await pending.complete(store: .local)) }
+  respond(output)
 } catch { respond([:]) }

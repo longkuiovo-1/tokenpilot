@@ -16,7 +16,25 @@ struct ReductionCounts: Codable {
     estimated += other.estimated
   }
 }
+struct Assisted: Codable {
+  var attempts = 0, replies = 0, reused = 0, adopted = 0, tokens = 0, estimated = 0, bytes = 0
+  mutating func add(_ other: Self) {
+    attempts += other.attempts
+    replies += other.replies
+    reused += other.reused
+    adopted += other.adopted
+    tokens += other.tokens
+    estimated += other.estimated
+    bytes += other.bytes
+  }
+}
 struct Counters: Codable {
+  var assisted: Assisted?
+  mutating func track(_ value: Assisted) {
+    var sum = assisted ?? Assisted()
+    sum.add(value)
+    assisted = sum
+  }
   var compression: ReductionCounts?
   var overLimit: Int?
   var reduced: ReductionCounts { compression ?? ReductionCounts() }
@@ -33,6 +51,7 @@ struct Incident: Codable, Identifiable {
   var session: String, message: String
 }
 struct Run: Codable {
+  var assisted: Bool?
   var preserve: Bool?
   var owner: String
   var seen: [String: String] = [:], pending: [String: String] = [:]
@@ -45,6 +64,12 @@ struct ActivityData: Codable {
   var daily: [String: Counters] = [:]
   var preventReads = true, stopLoops = true
   // Optional fields preserve the 0.3 activity journal when upgrading.
+  var approvedLog: ApprovedLog? {
+    didSet { if approvedLog != oldValue { logSelection = nil } }
+  }
+  var logSelection: SavedSelection?
+  var taskSelection: SavedSelection?
+  var receipts: [Receipt]?
   var foldLogs: Bool?
   var promptLimit: Int?
   var events: [String: Date]?
@@ -65,7 +90,8 @@ struct ActivityData: Codable {
   }
   mutating func resume(_ key: String) {
     guard let run = sessions[key], run.paused != nil else { return }
-    sessions[key] = Run(preserve: run.preserve, owner: run.owner, generation: run.generation)
+    sessions[key] = Run(
+      assisted: run.assisted, preserve: run.preserve, owner: run.owner, generation: run.generation)
     record(key, "已恢复工具执行") { $0.resumed += 1 }
   }
 }

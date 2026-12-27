@@ -2,6 +2,7 @@ import Foundation
 
 // Parse read-only commands, never interpret user shell syntax or execute a command in a hook.
 struct ReadRequest {
+  let url: URL
   let key: String, stamp: String, size: Int, whole: Bool
   init?(_ name: String, _ args: Map, cwd: String) {
     guard name == "Bash", let command = args["command"] as? String,
@@ -29,6 +30,7 @@ struct ReadRequest {
       let modified = attr[.modificationDate] as? Date,
       let inode = attr[.systemFileNumber] as? NSNumber
     else { return nil }
+    self.url = url
     size = bytes
     whole = op == "cat"
     key = fingerprint(op + "|" + url.path)

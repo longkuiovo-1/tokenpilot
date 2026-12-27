@@ -1,6 +1,6 @@
 # 项目结构与提交约定
 
-- `Sources/Hook` 处理 Codex 事件。该可执行程序不链接工作台的网络或钥匙串代码。
+- `Sources/Hook` 处理 Codex 事件。默认处理不联网，仅授权的日志筛选和明确指定的命令行精简可以调用 DeepSeek。
 - `Sources/Shared` 管理预测、配置、用量统计和本地事件记录。
 - `Sources` 顶层包含 SwiftUI 界面、会话扫描与可选的 DeepSeek 调用。
 - `build.sh` 用系统 Swift 构建，并为本机运行生成临时签名。

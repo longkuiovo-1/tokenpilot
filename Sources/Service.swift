@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import Security
 
 enum Vault {
@@ -27,8 +28,13 @@ enum Vault {
       try check(s)
     }
   }
-  static func read() throws -> String {
+  static func read(interactive: Bool = true) throws -> String {
     var q = query
+    if !interactive {
+      let context = LAContext()
+      context.interactionNotAllowed = true
+      q[kSecUseAuthenticationContext as String] = context
+    }
     q[kSecReturnData as String] = true
     var item: CFTypeRef?
     let s = SecItemCopyMatching(q as CFDictionary, &item)
@@ -132,16 +138,20 @@ enum DeepSeek {
     if effort != "关闭" && !test { body["reasoning_effort"] = effort }
     return try await complete(body, token: token, mode: mode, model: model)
   }
-  static func complete(_ body: [String: Any], token: String, mode: String, model: String)
+  static func complete(
+    _ body: [String: Any], token: String, mode: String, model: String, timeout: TimeInterval = 120
+  )
     async throws -> Reply
   {
     var req = URLRequest(url: URL(string: "https://api.deepseek.com/chat/completions")!)
     req.httpMethod = "POST"
-    req.timeoutInterval = 120
+    req.timeoutInterval = timeout
     req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
     req.httpBody = try JSONSerialization.data(withJSONObject: body)
-    let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
+    let config = URLSessionConfiguration.ephemeral
+    config.timeoutIntervalForResource = timeout
+    let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
     defer { session.finishTasksAndInvalidate() }
     let (data, resp) = try await session.data(for: req)
     let code = (resp as? HTTPURLResponse)?.statusCode ?? 0

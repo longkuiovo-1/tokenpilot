@@ -1,5 +1,42 @@
 import SwiftUI
 
+private struct AssistancePanel: View {
+  @ObservedObject var s: State
+  var body: some View {
+    let file = s.activity.approvedLog
+    let stats = s.activity.daily[ActivityData.day(Date())]?.assisted ?? Assisted()
+    let active = file != nil && s.activity.foldLogs != false && !s.outdated && s.linked
+    VStack(alignment: .leading, spacing: 10) {
+      HStack {
+        Label("DeepSeek Flash · 日志筛选", systemImage: "sparkles").font(.headline)
+        Text(active ? "已授权" : file == nil ? "未开启" : "暂停").foregroundStyle(active ? mint : muted)
+        Spacer()
+        if file != nil {
+          Button("关闭") { s.control { $0.approvedLog = nil } }
+        }
+        Button(file == nil ? "选择日志并开启" : "更换日志") { s.chooseLog() }
+          .disabled(!s.linked || s.outdated || s.authorizing || s.activity.foldLogs == false)
+      }
+      if let file {
+        Text(file.path).lineLimit(1).truncationMode(.middle).help(file.path).hint()
+        if ApprovedLog(URL(fileURLWithPath: file.path)) != file {
+          Text("文件已移动或替换，需重新选择。").foregroundStyle(brand)
+        }
+      }
+      Text("仅将授权文件的普通日志行发送给 DeepSeek，按 API 用量计费。每轮限一次，每日最多六次。保留警告和错误，超时返回原文。")
+        .hint().fixedSize(horizontal: false, vertical: true)
+      Divider()
+      HStack {
+        Text("今日日志请求  \(stats.attempts)/6")
+        Spacer()
+        Text(
+          "回执  \(stats.replies)   ·   复用  \(stats.reused)   ·   采用  \(stats.adopted)   ·   实耗  \(number(stats.tokens)) tokens"
+        )
+      }.monospacedDigit().font(.callout)
+    }.tile(16)
+  }
+}
+
 struct ClientsView: View {
   @ObservedObject var s: State
   var body: some View {
@@ -75,13 +112,14 @@ struct ClientsView: View {
           footer: "处理 " + number(today.reduced.calls) + " 份输出",
           icon: "text.line.first.and.arrowtriangle.forward", color: blue)
         Metric(
-          title: "日志缩短", value: number(today.reduced.savedBytes) + " B",
+          title: "本地折叠缩短", value: number(today.reduced.savedBytes) + " B",
           footer: "仅本地处理 · 不调用 DeepSeek",
           icon: "arrow.down.right", color: mint)
         Metric(
           title: "阻止重复读取", value: number(today.skipped) + " 次",
           footer: "暂停循环 " + number(today.pauses) + " 次", icon: "doc.on.doc")
       }
+      AssistancePanel(s: s)
       HStack {
         Text("自动规则").font(.headline)
         Spacer()
@@ -99,7 +137,7 @@ struct ClientsView: View {
           }.frame(width: 130)
         }
         Divider()
-        Row(title: "自动折叠连续相同的 INFO、DEBUG、TRACE 日志") {
+        Row(title: "日志压缩总开关 · 优先在本地折叠重复行") {
           Toggle(
             "压缩日志",
             isOn: Binding(
@@ -184,6 +222,18 @@ struct SavingsView: View {
           title: "循环暂停", value: number(totals.pauses),
           footer: "手动恢复 " + number(totals.resumed) + " 次", icon: "pause.circle")
       }
+      let ds = totals.assisted ?? Assisted()
+      VStack(alignment: .leading, spacing: 9) {
+        Label("DeepSeek 自动处理 · 日志与命令行", systemImage: "sparkles").font(.headline)
+        Text(
+          "回执 \(ds.replies) 次   ·   复用 \(ds.reused) 次   ·   采用 \(ds.adopted) 次   ·   API 实耗 \(number(ds.tokens)) tokens"
+        )
+        .monospacedDigit()
+        Text(
+          "文本缩短 \(number(ds.bytes)) 字节，按字符估算少 \(number(ds.estimated)) 个 Token。预览不计缩短量。无法据此推算会员额度。"
+        ).hint()
+          .fixedSize(horizontal: false, vertical: true)
+      }.tile()
       let cut = totals.reduced
       VStack(alignment: .leading, spacing: 14) {
         HStack {

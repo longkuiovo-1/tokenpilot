@@ -54,7 +54,7 @@ class Notifications: NSObject, UNUserNotificationCenterDelegate {
     return triggered.isEmpty ? "已就绪 · 等待任务" : "已就绪 · 收到 " + String(triggered.count) + "/3 项事件"
   }
   var hookHelp: String {
-    if !linked { return "安装后在 Codex 审阅本地程序。自动处理不调用 DeepSeek。" }
+    if !linked { return "安装后在 Codex 审阅本地程序。默认仅本地处理。" }
     if outdated { return "请更新本机 Hook，随后在 Codex 检查信任。" }
     if checkingHooks { return "只查询本机事件，不提交任务。" }
     if needsReview {
@@ -64,7 +64,7 @@ class Notifications: NSObject, UNUserNotificationCenterDelegate {
     if !hookReady {
       return "请在 Codex 设置 → Hooks 或 CLI 的 /hooks 检查配置。使用默认 ~/.codex 目录，必要时重启 Codex 后刷新。"
     }
-    return "直接在 Codex 发任务即可。只有符合条件的重复读取和日志才会计入，退出此 App 后仍可运行。"
+    return "直接在 Codex 发任务即可。退出本应用仍可运行。原始输入框只做预估，命令行 run 可在提交前精简任务。"
   }
   func checkHooks() {
     guard linked, !outdated, !checkingHooks else { return }
@@ -97,6 +97,36 @@ class Notifications: NSObject, UNUserNotificationCenterDelegate {
       message("本地接入记录读取失败。", true)
     }
   }
+  @Published var authorizing = false
+  func chooseLog() {
+    guard linked && !outdated && !authorizing else { return }
+    let panel = NSOpenPanel()
+    panel.title = "允许 DeepSeek 自动筛选这一份日志"
+    panel.message = "仅发送所选 .log 的普通日志行，可能包含敏感内容。每轮最多一次，每天最多六次，按 API 用量计费。请只选择可外发的数据。"
+    panel.prompt = "同意并开启"
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    guard let file = ApprovedLog(url) else {
+      message("请选择普通 .log 文件。", true)
+      return
+    }
+    authorizing = true
+    Task {
+      defer { authorizing = false }
+      let ok = await Task.detached {
+        let task = Process()
+        task.executableURL = Integration.current.helper
+        task.arguments = ["authorize"]
+        do { try task.run() } catch { return false }
+        task.waitUntilExit()
+        return task.terminationStatus == 0
+      }.value
+      guard ok else {
+        message("请在偏好设置保存密钥，并允许本机 Hook 读取该密钥。", true)
+        return
+      }
+      control { $0.approvedLog = file }
+    }
+  }
   func control(_ change: (inout ActivityData) -> Void) {
     do {
       try ActivityStore.local.update(change)
@@ -125,11 +155,11 @@ class Notifications: NSObject, UNUserNotificationCenterDelegate {
     }
   }
   private func record(_ receipt: Receipt) throws {
-    records.insert(receipt, at: 0)
+    manual.insert(receipt, at: 0)
     try FileManager.default.createDirectory(
       at: ledger.deletingLastPathComponent(), withIntermediateDirectories: true,
       attributes: [.posixPermissions: 0o700])
-    try JSONEncoder().encode(records).write(to: ledger, options: .atomic)
+    try JSONEncoder().encode(manual).write(to: ledger, options: .atomic)
   }
   func measure() {
     let old = measureOriginal
@@ -200,7 +230,10 @@ class Notifications: NSObject, UNUserNotificationCenterDelegate {
   @Published var r = Report()
   @Published var last: Date?
   @Published var refreshing = false
-  @Published var records = [Receipt]()
+  @Published private var manual = [Receipt]()
+  var records: [Receipt] {
+    (manual + (activity.receipts ?? [])).sorted { $0.date > $1.date }
+  }
   @Published var source = ""
   @Published var result = ""
   @Published var mode = "提示词优化"
@@ -240,7 +273,7 @@ class Notifications: NSObject, UNUserNotificationCenterDelegate {
     }
     readActivity()
     if let data = try? Data(contentsOf: ledger) {
-      records = (try? JSONDecoder().decode([Receipt].self, from: data)) ?? []
+      manual = (try? JSONDecoder().decode([Receipt].self, from: data)) ?? []
     }
   }
   func start() {
@@ -399,6 +432,7 @@ class Notifications: NSObject, UNUserNotificationCenterDelegate {
     } catch { message(error.localizedDescription, true) }
   }
   func remove() {
+    control { $0.approvedLog = nil }
     do {
       try Vault.remove()
       message("本机密钥已删除。")

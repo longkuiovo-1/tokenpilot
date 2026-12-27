@@ -10,7 +10,7 @@ mkdir -p "$dest" "$temp/TokenPilot.iconset"
 app="$temp/TokenPilot.app"
 mkdir -p "$app/Contents/Helpers" "$app/Contents/MacOS" "$app/Contents/Resources"
 export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$temp/cache}"
-swiftc -swift-version 5 -target "$(uname -m)-apple-macosx14.0" -O Sources/Shared/*.swift Sources/Hook/*.swift -o "$app/Contents/Helpers/tokenpilot-hook"
+swiftc -swift-version 5 -target "$(uname -m)-apple-macosx14.0" -O Sources/Shared/*.swift Sources/{Service,Optimizer}.swift Sources/Hook/*.swift -o "$app/Contents/Helpers/tokenpilot-hook"
 codesign --force --sign - --identifier local.tokenpilot.mac.hook "$app/Contents/Helpers/tokenpilot-hook"
 if "$hook_only"; then
   ditto --noextattr --norsrc "$app/Contents/Helpers/tokenpilot-hook" "$dest/tokenpilot-hook"
