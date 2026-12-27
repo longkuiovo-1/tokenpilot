@@ -19,3 +19,14 @@ xcuserdata/
 usage.json
 .idea/
 .vscode/
+/Tests/
+/Benchmarks/
+/test.sh
+/scripts/benchmark.sh
+/docs/benchmarks.md
+/test-results/
+*.csv
+activity.json
+comparisons.json
+forecast.json
+*.tokenpilot-backup

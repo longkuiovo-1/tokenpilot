@@ -3,8 +3,10 @@ import SwiftUI
 import UserNotifications
 
 enum Page: String, CaseIterable {
+  case clients = "自动保护"
   case home = "用量概览"
   case activity = "任务监控"
+  case reports = "节省报告"
   case lab = "优化工作台"
   case ledger = "调用记录"
   case settings = "偏好设置"
@@ -12,18 +14,11 @@ enum Page: String, CaseIterable {
     switch self {
     case .home: return "square.grid.2x2"
     case .activity: return "waveform.path.ecg"
+    case .clients: return "point.3.connected.trianglepath.dotted"
+    case .reports: return "chart.bar.xaxis"
     case .lab: return "wand.and.stars"
     case .ledger: return "list.bullet.rectangle"
     case .settings: return "gearshape"
-    }
-  }
-  var subtitle: String {
-    switch self {
-    case .home: return "Codex 本地任务与 API 用量"
-    case .activity: return "查看每轮任务的消耗、工具调用和异常信号"
-    case .lab: return "本地预处理，按需调用 DeepSeek"
-    case .ledger: return "仅记录 TokenPilot 发起的 DeepSeek 请求"
-    case .settings: return "管理模型连接、监控和通知"
     }
   }
 }
@@ -35,7 +30,83 @@ class Notifications: NSObject, UNUserNotificationCenterDelegate {
   ) { completionHandler([.banner, .sound]) }
 }
 @MainActor final class State: ObservableObject {
+  @Published var activity = ActivityData()
+  @Published var linked = false
+  @Published var days = 1
+  @Published var measureOriginal = ""
+  @Published var showMeasure = false
+  @Published var measurements = [Measurement]()
   @Published var filter = 0
+  private var samples = [[Int]]()
+  private let pairFile = ActivityStore.local.root.appendingPathComponent("comparisons.json")
+  func readActivity() {
+    linked = Integration.current.installed
+    do { activity = try ActivityStore.local.read() } catch { message("本地接入记录读取失败。", true) }
+  }
+  func control(_ change: (inout ActivityData) -> Void) {
+    do {
+      try ActivityStore.local.update(change)
+      readActivity()
+    } catch { message(error.localizedDescription, true) }
+  }
+  func link(enabled: Bool) {
+    do {
+      let source = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/tokenpilot-hook")
+      try Integration.current.set(enabled: enabled, source: source)
+      readActivity()
+      message(enabled ? "配置已写入，请重启 Codex 并在 /hooks 审阅。" : "已移除 TokenPilot 的接入配置，请重启 Codex。")
+    } catch { message(error.localizedDescription, true) }
+  }
+  func saveReport() {
+    let panel = NSSavePanel()
+    panel.nameFieldStringValue = "TokenPilot-" + ActivityData.day(Date()) + "-\(days)d.csv"
+    if panel.runModal() == .OK, let url = panel.url {
+      do {
+        let report = PeriodReport(days: days, activity: activity, pairs: measurements)
+        try Data(report.csv.utf8).write(to: url, options: .atomic)
+        message("已导出汇总数据。")
+      } catch { message(error.localizedDescription, true) }
+    }
+  }
+  private func record(_ receipt: Receipt) throws {
+    records.insert(receipt, at: 0)
+    try FileManager.default.createDirectory(
+      at: ledger.deletingLastPathComponent(), withIntermediateDirectories: true,
+      attributes: [.posixPermissions: 0o700])
+    try JSONEncoder().encode(records).write(to: ledger, options: .atomic)
+  }
+  func measure() {
+    let old = measureOriginal
+    let new = result.masked.trimmed
+    let fee = overhead
+    guard !busy, !old.isEmpty, !new.isEmpty, old != new else { return }
+    busy = true
+    notice = ""
+    job = Task {
+      defer {
+        busy = false
+        job = nil
+      }
+      do {
+        let baseline = try await DeepSeek.measure(old, label: "核算 · 原文")
+        try record(baseline.receipt)
+        try Task.checkCancellation()
+        let revised = try await DeepSeek.measure(new, label: "核算 · 优化")
+        try record(revised.receipt)
+        let matched =
+          baseline.completed && revised.completed && !baseline.content.trimmed.isEmpty
+          && baseline.content.trimmed == revised.content.trimmed
+        let pair = Measurement(
+          date: Date(), before: baseline.receipt.total, after: revised.receipt.total, editing: fee,
+          matched: matched)
+        measurements.append(pair)
+        try JSONEncoder().encode(measurements).write(to: pairFile, options: .atomic)
+        page = .reports
+        days = 1
+        message(matched ? "两路回复一致，已计入对照净差。" : "回复不同或不完整，已排除本次净差。")
+      } catch { message("核算未完成，已处理的请求仍可能收费。" + error.localizedDescription, true) }
+    }
+  }
   @Published var search = ""
   @Published var collapsed = false
   @Published var appearance = UserDefaults.standard.string(forKey: "appearance") ?? "深色" {
@@ -50,6 +121,7 @@ class Notifications: NSObject, UNUserNotificationCenterDelegate {
   @Published var context = 0
   func local() {
     let edit = Optimization(source)
+    measureOriginal = edit.original
     result = edit.text
     reuseBaseline = edit.original.estimate
     overhead = 0
@@ -61,13 +133,14 @@ class Notifications: NSObject, UNUserNotificationCenterDelegate {
     preview = ""
     notice = ""
     overhead = 0
+    measureOriginal = ""
     reuseBaseline = 0
     context = 0
   }
 
   @Published var key = ""
   @Published var confirm = false
-  @Published var page = Page.home
+  @Published var page = Page.clients
   @Published var r = Report()
   @Published var last: Date?
   @Published var refreshing = false
@@ -106,6 +179,10 @@ class Notifications: NSObject, UNUserNotificationCenterDelegate {
     for: .applicationSupportDirectory, in: .userDomainMask
   ).first!.appendingPathComponent("TokenPilot/usage.json")
   init() {
+    if let data = try? Data(contentsOf: pairFile) {
+      measurements = (try? JSONDecoder().decode([Measurement].self, from: data)) ?? []
+    }
+    readActivity()
     if let data = try? Data(contentsOf: ledger) {
       records = (try? JSONDecoder().decode([Receipt].self, from: data)) ?? []
     }
@@ -116,6 +193,7 @@ class Notifications: NSObject, UNUserNotificationCenterDelegate {
     UNUserNotificationCenter.current().delegate = Notifications.shared
     Task {
       while !Task.isCancelled {
+        readActivity()
         if watching { refresh() }
         try? await Task.sleep(for: .seconds(5))
       }
@@ -157,6 +235,17 @@ class Notifications: NSObject, UNUserNotificationCenterDelegate {
               UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
           }
         }
+      }
+      let nextSamples = (0...2).map { Forecast.samples($0, turns: next.turns) }
+      if nextSamples != samples {
+        let root = ActivityStore.local.root
+        do {
+          try FileManager.default.createDirectory(
+            at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+          try JSONEncoder().encode(nextSamples).write(
+            to: ActivityStore.local.history, options: .atomic)
+          samples = nextSamples
+        } catch { message("无法保存本地预测样本。", true) }
       }
       r = next
       last = Date()
@@ -226,19 +315,16 @@ class Notifications: NSObject, UNUserNotificationCenterDelegate {
         let requestText =
           mode == "会话交接" ? levels[summaryLevel] + "\n<对话>\n" + material + "\n</对话>" : material
         let reply = try await DeepSeek.send(requestText, mode: mode, model: model, effort: effort)
-        records.insert(reply.receipt, at: 0)
+        try record(reply.receipt)
         let edit = EditedText(candidate: reply.content, approved: material, mode: mode)
         if !test {
+          measureOriginal = source.masked.trimmed
           result = edit.value
           overhead = reply.receipt.total
           reuseBaseline = source.masked.trimmed.estimate
         }
         let info = test ? "连接成功" : (edit.fallback ? "结果未缩短、不完整或关键数据变化，已保留预览文本" : "已生成，请核对内容后拷贝")
         message(info + " · " + model + " · " + number(reply.receipt.total) + " tokens")
-        try FileManager.default.createDirectory(
-          at: ledger.deletingLastPathComponent(), withIntermediateDirectories: true,
-          attributes: [.posixPermissions: 0o700])
-        try JSONEncoder().encode(records).write(to: ledger, options: .atomic)
       } catch {
         if Task.isCancelled {
           message("请求已取消，已处理的部分可能仍会计费。")

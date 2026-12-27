@@ -1,19 +1,10 @@
-# 参与开发
+# 项目结构与提交约定
 
-从 main 新建分支。视图位于 Sources/Dashboard.swift 和 Sources/Workbench.swift，状态调度在 State.swift，会话解析在 Monitor.swift，网络与钥匙串在 Service.swift，清理与复用计算在 Optimizer.swift。Resources 保存包元数据。应用图标在 scripts/Icon.swift 中生成。
+- `Sources/Hook` 处理 Codex 事件。该可执行程序不链接工作台的网络或钥匙串代码。
+- `Sources/Shared` 管理预测、配置和本地事件记录。
+- `Sources` 顶层包含 SwiftUI 界面、会话扫描、报告与可选的 DeepSeek 调用。
+- `build.sh` 用系统 Swift 构建，并为本机运行生成临时签名。
 
-提交前运行 `./test.sh` 和 `./build.sh`。测试使用临时文件，无需 API Key。修改 UI 后，检查浅色、深色与窄窗口。涉及 Token 计算时，请使用合成样本，说明是否包含编辑请求、输出和缓存。联网对照实验会计费，属于可选验证。
+请在本机分别构建独立 Hook 和完整应用，检查启用、移除与既有配置的兼容性。只暂存必要的源码、资源和文档。请将测试代码、运行结果、构建产物、密钥和个人数据留在仓库之外。提交前核对 `git diff --cached`。
 
-```bash
-git switch -c feat/short-description
-./test.sh
-./build.sh
-git status --short
-git add Sources Tests
-git diff --cached --check
-git diff --cached
-git commit -m "feat: describe the change"
-git push -u origin feat/short-description
-```
-
-如果没有写权限，请先 Fork 并将 origin 指向自己的副本。推送后在 GitHub 创建 Pull Request，描述问题、变化与验证结果。不要提交本机构建、私钥、个人会话或真实用量数据。
+公开源码的许可状态见 [README](README.md#许可状态)。

@@ -40,10 +40,11 @@ struct Side: View {
         }
       }.padding(.horizontal, 12).frame(height: 42).padding(.bottom, 12)
       ForEach(Page.allCases, id: \.self) { p in
-        if p == .home || p == .lab {
+        if p == .clients || p == .home {
           if !s.collapsed {
-            Text(p == .home ? "CODEX" : "工具").font(.system(size: 11, weight: .medium)).tracking(1)
-              .foregroundStyle(muted).padding(.leading, 12).padding(.top, p == .lab ? 18 : 0)
+            Text(p == .clients ? "CODEX HOOK" : "MAC APP").font(.system(size: 11, weight: .medium))
+              .tracking(1)
+              .foregroundStyle(muted).padding(.leading, 12).padding(.top, p == .home ? 18 : 0)
               .padding(.bottom, 5)
           }
         }
@@ -75,9 +76,9 @@ struct Side: View {
       if !s.collapsed {
         HStack(spacing: 7) {
           Circle().fill(s.watching ? mint : muted).frame(width: 7, height: 7)
-          Text(s.watching ? "本地监控中" : "已暂停")
+          Text(s.watching ? "用量监控中" : "监控已暂停")
           Spacer()
-          Text("v0.2.0")
+          Text("v0.3.0")
         }.hint().padding(.horizontal, 12).padding(.top, 10)
       }
     }.padding(.horizontal, 10).padding(.top, 39).padding(.bottom, 20).frame(
@@ -100,7 +101,8 @@ struct Top: View {
           Circle().fill(blue).frame(width: 6, height: 6)
           Text(
             s.page == .lab || s.page == .ledger
-              ? (s.model == DeepSeek.flash ? "DeepSeek Flash" : "DeepSeek Pro") : "Codex · 本地"
+              ? (s.model == DeepSeek.flash ? "DeepSeek Flash" : "DeepSeek Pro")
+              : (s.page == .clients ? "Codex Hook" : "Mac App · 本地")
           ).font(.system(size: 12))
         }.padding(.horizontal, 10).padding(.vertical, 5).background(selected, in: Capsule())
       }
@@ -111,12 +113,12 @@ struct Top: View {
       } label: {
         Image(systemName: "arrow.clockwise").font(.system(size: 14))
       }.buttonStyle(.plain).disabled(s.refreshing).help("刷新本地数据")
-      if s.page != .lab {
+      if s.page != .clients && s.page != .lab {
         Button {
           s.page = .lab
           s.notice = ""
         } label: {
-          Label("优化任务", systemImage: "wand.and.stars").font(.system(size: 13, weight: .semibold))
+          Label("手动优化", systemImage: "wand.and.stars").font(.system(size: 13, weight: .semibold))
             .foregroundStyle(.white).padding(.horizontal, 13).frame(height: 31).background(
               Color(red: 0.86, green: 0.30, blue: 0.07), in: RoundedRectangle(cornerRadius: 8))
         }.buttonStyle(.plain).keyboardShortcut("1", modifiers: .command)
@@ -151,6 +153,8 @@ struct RootView: View {
             switch s.page {
             case .home: Overview(s: s)
             case .activity: Activity(s: s)
+            case .clients: ClientsView(s: s)
+            case .reports: SavingsView(s: s)
             case .lab: Lab(s: s)
             case .ledger: Ledger(s: s)
             case .settings: Preferences(s: s)
@@ -163,6 +167,7 @@ struct RootView: View {
     )
     .preferredColorScheme(s.appearance == "系统" ? nil : s.appearance == "深色" ? .dark : .light)
     .environment(\.locale, Locale(identifier: "zh_CN")).tint(brand)
+    .sheet(isPresented: $s.showMeasure) { CompareSheet(s: s) }
     .sheet(isPresented: $s.showPreview) { PreviewSheet(s: s) }
     .alert("替换工作台内容？", isPresented: $s.showLoad) {
       Button("取消", role: .cancel) {}

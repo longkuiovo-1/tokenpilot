@@ -48,6 +48,17 @@ struct Tray: View {
         Text("进行中 · " + t.short + "   " + brief(t.tokens.total) + " tokens")
         ForEach(s.warnings(t), id: \.self) { Text($0).foregroundStyle(.orange) }
       }
+      if let last = s.activity.recent.first {
+        Button {
+          go(.clients)
+        } label: {
+          Text(last.message).lineLimit(3)
+        }
+      }
+      HStack {
+        Button("自动保护") { go(.clients) }
+        Button("节省报告") { go(.reports) }
+      }
       Button {
         go(.lab)
         s.fromClipboard()

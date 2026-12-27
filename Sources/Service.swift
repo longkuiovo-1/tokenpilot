@@ -1,12 +1,6 @@
 import Foundation
 import Security
 
-struct PilotError: LocalizedError {
-  var message: String
-  init(_ message: String) { self.message = message }
-  var errorDescription: String? { message }
-}
-
 enum Vault {
   static private var query: [String: Any] {
     [
@@ -17,7 +11,7 @@ enum Vault {
   static func check(_ status: OSStatus) throws {
     guard status == errSecSuccess else { throw PilotError("钥匙串错误（\(status)），请在设置中重新授权。") }
   }
-  static func save(_ key: String, replace: Bool = true) throws {
+  static func save(_ key: String) throws {
     guard key.hasPrefix("sk-"), key.count > 15,
       key.rangeOfCharacter(from: .whitespacesAndNewlines) == nil
     else { throw PilotError("请填写有效的 DeepSeek API Key。") }
@@ -26,7 +20,7 @@ enum Vault {
     q[kSecValueData as String] = data
     q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
     let s = SecItemAdd(q as CFDictionary, nil)
-    if s == errSecDuplicateItem && replace {
+    if s == errSecDuplicateItem {
       try check(
         SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary))
     } else {
@@ -89,7 +83,7 @@ struct EditedText {
   }
 }
 struct Reply {
-  let content: String, receipt: Receipt
+  let content: String, receipt: Receipt, completed: Bool
 }
 final class NoRedirect: NSObject, URLSessionTaskDelegate {
   func urlSession(
@@ -99,11 +93,18 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
   ) { completionHandler(nil) }
 }
 enum DeepSeek {
-  static let flash = "deepseek-flash", pro = "deepseek-v4-pro"
+  static let flash = ModelID.flash, pro = ModelID.pro
+  static func measure(_ prompt: String, label: String) async throws -> Reply {
+    let body: Map = [
+      "model": flash, "messages": [["role": "user", "content": prompt]], "max_tokens": 512,
+      "stream": false, "temperature": 0, "thinking": ["type": "disabled"],
+    ]
+    return try await complete(body, token: Vault.read(), mode: label, model: flash)
+  }
   static func send(
-    _ message: String, mode: String, model: String, effort: String, key: String? = nil
+    _ message: String, mode: String, model: String, effort: String
   ) async throws -> Reply {
-    let token = try key ?? Vault.read()
+    let token = try Vault.read()
     let test = mode == "连接测试"
     let instruction =
       test
@@ -163,6 +164,7 @@ enum DeepSeek {
       content: text + suffix,
       receipt: Receipt(
         model: model, mode: mode, input: input,
-        hit: min(input, u["prompt_cache_hit_tokens"] as? Int ?? 0), output: output))
+        hit: min(input, u["prompt_cache_hit_tokens"] as? Int ?? 0), output: output),
+      completed: choice["finish_reason"] as? String == "stop")
   }
 }

@@ -1,5 +1,0 @@
-case,raw_in,raw_out,raw_hit,local_in,local_out,local_hit,edit_in,edit_out,edit_hit,final_in,final_out,final_hit,raw_ok,local_ok,final_ok,fallback
-short,47,1,0,47,1,0,182,16,0,42,1,0,true,true,true,false
-logs,1442,1,0,66,1,0,202,9,0,35,5,0,true,true,false,false
-mixed,486,2,0,96,2,0,232,60,0,86,2,0,true,true,true,false
-handoff,320,1,0,320,1,128,455,14,128,40,1,0,true,true,true,false

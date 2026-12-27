@@ -102,6 +102,9 @@ struct Lab: View {
           Text("处理结果").font(.headline)
           if !s.result.isEmpty { Text("约 " + number(s.result.estimate) + " tokens").hint() }
           Spacer()
+          Button("核算用量") { s.showMeasure = true }.disabled(
+            s.busy || s.measureOriginal.isEmpty || s.result.trimmed.isEmpty
+              || s.result.masked.trimmed == s.measureOriginal || s.result.count > 80000)
           Button("拷贝结果") { s.copy(s.result) }.disabled(s.result.isEmpty)
         }
         if s.result.isEmpty {
@@ -114,7 +117,8 @@ struct Lab: View {
             "处理时原文（脱敏后）约 " + number(s.reuseBaseline) + " · 编辑 API 实耗 " + number(s.overhead)
               + " tokens · 不含下游回复"
           ).hint()
-          TextEditor(text: $s.result).scrollContentBackground(.hidden).padding(8).frame(height: 150)
+          TextEditor(text: $s.result).disabled(s.busy).scrollContentBackground(.hidden).padding(8)
+            .frame(height: 150)
             .background(canvas, in: RoundedRectangle(cornerRadius: 8))
         }
       }.tile()
@@ -254,7 +258,7 @@ struct Preferences: View {
           }.frame(width: 184)
         }
       }.tile(0)
-      Text("只读检查 ~/.codex/sessions 内近 30 天更新的会话。提醒不会停止任务。").hint()
+      Text("此处仅控制 Codex 用量扫描。Codex Hook 在「自动保护」页单独管理。").hint()
       if s.r.errors > 0 { Text("有部分记录无法读取，请检查权限。").foregroundStyle(brand) }
     }.alert("从本机钥匙串删除密钥？", isPresented: $s.confirm) {
       Button("取消", role: .cancel) {}
