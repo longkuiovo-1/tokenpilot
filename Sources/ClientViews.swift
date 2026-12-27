@@ -75,7 +75,8 @@ struct ClientsView: View {
           footer: "处理 " + number(today.reduced.calls) + " 份输出",
           icon: "text.line.first.and.arrowtriangle.forward", color: blue)
         Metric(
-          title: "日志预计少输入", value: brief(today.reduced.estimated), footer: "tokens · 仅压缩部分",
+          title: "日志缩短", value: number(today.reduced.savedBytes) + " B",
+          footer: "仅本地处理 · 不调用 DeepSeek",
           icon: "arrow.down.right", color: mint)
         Metric(
           title: "阻止重复读取", value: number(today.skipped) + " 次",
@@ -177,8 +178,7 @@ struct SavingsView: View {
           icon: "text.magnifyingglass", color: blue)
         Metric(
           title: "重复读取拦截", value: number(totals.skipped),
-          footer: "涉及文件 "
-            + ByteCountFormatter.string(fromByteCount: Int64(totals.bytes), countStyle: .file),
+          footer: "涉及文件 " + number(totals.bytes) + " B",
           icon: "doc.on.doc", color: mint)
         Metric(
           title: "循环暂停", value: number(totals.pauses),
@@ -187,16 +187,19 @@ struct SavingsView: View {
       let cut = totals.reduced
       VStack(alignment: .leading, spacing: 14) {
         HStack {
-          Label("Codex 自动压缩", systemImage: "text.alignleft").font(.headline)
+          Label("本地日志折叠 · 无需 DeepSeek", systemImage: "text.alignleft").font(.headline)
           Spacer()
           Text(number(cut.calls) + " 份输出 · 折叠 " + number(cut.lines) + " 行").hint()
         }
         if cut.calls > 0 {
-          Text("预计少输入 " + number(cut.estimated) + " tokens").font(.title2.bold()).foregroundStyle(
+          Text("工具文本缩短 " + number(cut.savedBytes) + " 字节").font(.title2.bold()).foregroundStyle(
             mint)
           ValueBar(title: "原始输出 · B", value: cut.before, high: cut.before, tint: blue)
           ValueBar(title: "返回文本 · B", value: cut.after, high: cut.before, tint: mint)
-          Text("实际缩短 " + number(cut.savedBytes) + " 字节。Token 数为本地估算，不含重复读取拦截，不能换算为会员额度。").hint()
+          Text(
+            "按字符粗估少 " + number(cut.estimated)
+              + " 个输入 Token。仅比较折叠前后文本，未扣除工具提示、缓存或后续推理，无法推算实际扣费或会员额度。"
+          ).fixedSize(horizontal: false, vertical: true).hint()
         } else {
           Text("这段时间还没有折叠日志。让 Codex 读取日志文件，命中规则后会自动记入。").foregroundStyle(muted)
         }
@@ -215,7 +218,7 @@ struct SavingsView: View {
             ).foregroundStyle(muted)
             Text(
               item.counts.reduced.calls == 0
-                ? "—" : "约省 " + number(item.counts.reduced.estimated) + " tokens"
+                ? "—" : "缩短 " + number(item.counts.reduced.savedBytes) + " B"
             )
             .frame(width: 175, alignment: .trailing)
           }

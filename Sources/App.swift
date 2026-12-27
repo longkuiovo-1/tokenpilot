@@ -47,7 +47,9 @@ struct Tray: View {
       Text("今日折叠 " + number(counts.reduced.lines) + " 行 · 拦截重复读取 " + number(counts.skipped) + " 次")
         .font(.callout)
       Text("今日 Codex 用量").foregroundStyle(.secondary)
-      Text(number(s.r.stats(1).total) + " tokens").font(.title2.bold()).monospacedDigit()
+      Text(s.r.week.last?.usage.map { number($0.total) + " tokens" } ?? "暂无本地记录").font(
+        .title2.bold()
+      ).monospacedDigit()
       ForEach(s.r.limits) { w in
         HStack {
           Text(w.title + (s.showUsed ? "已用" : "剩余"))

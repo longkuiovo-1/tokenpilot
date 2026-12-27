@@ -12,7 +12,7 @@
 
 需要 macOS 14 或更高版本和支持 [Hooks](https://developers.openai.com/codex/hooks/) 的 Codex，使用默认的 `~/.codex` 目录。自动保护在本机运行，无需 DeepSeek 密钥。
 
-**[下载 TokenPilot 0.4.1 · Mac 版（Apple 芯片）](https://raw.githubusercontent.com/shilongwen-1/tokenpilot/13fb3f9e49b10092a80058738a05fb72971bdb56/TokenPilot-0.4.1-macOS-arm64.zip)** · [在 GitHub 查看压缩包](https://github.com/shilongwen-1/tokenpilot/blob/downloads/TokenPilot-0.4.1-macOS-arm64.zip)
+**[下载 TokenPilot 0.4.2 · Mac 版（Apple 芯片）](https://raw.githubusercontent.com/shilongwen-1/tokenpilot/d99d67e84ec1b10b8b68e1c392810408e1861fe5/TokenPilot-0.4.2-macOS-arm64.zip)** · [在 GitHub 查看压缩包](https://github.com/shilongwen-1/tokenpilot/blob/downloads/TokenPilot-0.4.2-macOS-arm64.zip)
 
 1. 解压 ZIP，将 TokenPilot 拖入「应用程序」并打开。应用仅作本地签名，未获 Apple 公证。如果系统拦截，请先核实来源，参阅 [Apple 的安全说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)，也可选择下方的源码构建。
 2. 在「自动保护」点一次「安装 Hook」。在 Codex「设置 → Hooks」或 CLI 的 `/hooks` 中核对并信任指向 `TokenPilot/tokenpilot-hook` 的三项事件。如果列表没有更新，重启 Codex。已有接入显示「已就绪」时可跳过安装和审阅。
@@ -21,7 +21,7 @@
 <details>
 <summary>核对安装包</summary>
 
-`TokenPilot-0.4.1-macOS-arm64.zip` 对应的 SHA-256 为 `30e445865a417fe805ed793d555c3a7e86231490635273958f8704e9ffe66621`。如需验证，在下载目录运行 `shasum -a 256 TokenPilot-0.4.1-macOS-arm64.zip`。
+`TokenPilot-0.4.2-macOS-arm64.zip` 对应的 SHA-256 为 `6f8ad80b16972b55c3e382a285dababdc49a001b7ba30bbbf7c1badeac2ae4f1`。如需验证，在下载目录运行 `shasum -a 256 TokenPilot-0.4.2-macOS-arm64.zip`。
 
 </details>
 

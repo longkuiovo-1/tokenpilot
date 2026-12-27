@@ -26,8 +26,10 @@ struct Usage {
 }
 struct Turn: Identifiable {
   let id: String, file: URL, start: Date
-  var updated: Date, model = "Codex", status = "进行中", tokens = Usage(), calls = 0, tools = 0,
+  var updated: Date, model = "Codex", status = "进行中", tools = 0,
     issues = [String]()
+  var readings: [(date: Date, usage: Usage)] = []
+  var tokens: Usage { readings.reduce(Usage()) { $0 + $1.usage } }
   var category: Int?
   var active: Bool { status == "进行中" && Date().timeIntervalSince(updated) < 1800 }
   var label: String { status == "进行中" && !active ? "未结束" : status }
@@ -41,12 +43,31 @@ struct WindowLimit: Identifiable {
       ? "30 天" : minutes == 10080 ? "每周" : minutes % 60 == 0 ? "\(minutes/60) 小时" : "\(minutes) 分钟"
   }
 }
+struct DayValue: Identifiable {
+  let date: Date
+  var id: Date { date }
+  var usage: Usage?
+}
 struct Report {
   var turns = [Turn](), limits = [WindowLimit](), files = 0, errors = 0
+  private(set) var week = [DayValue]()
+
+  // Group each usage event by local calendar day, even when its turn spans midnight.
+  mutating func summarize(at now: Date = Date(), calendar: Calendar = .current) {
+    let today = calendar.startOfDay(for: now)
+    let dates = (-6...0).compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
+    guard let first = dates.first else { return }
+    var totals = [Date: Usage]()
+    for turn in turns {
+      for reading in turn.readings where reading.date >= first && reading.date <= now {
+        let day = calendar.startOfDay(for: reading.date)
+        totals[day] = totals[day, default: Usage()] + reading.usage
+      }
+    }
+    week = dates.map { DayValue(date: $0, usage: totals[$0]) }
+  }
   func stats(_ days: Int) -> Usage {
-    let cal = Calendar.current
-    let first = cal.date(byAdding: .day, value: 1 - days, to: cal.startOfDay(for: Date()))!
-    return turns.filter { $0.start >= first }.reduce(Usage()) { $0 + $1.tokens }
+    week.suffix(days).compactMap(\.usage).reduce(Usage(), +)
   }
 }
 
@@ -125,8 +146,7 @@ private final class Log {
     if type == "token_usage_record", let u = p["usage"] as? Map {
       if let rid = p["response_id"] as? String, !rid.isEmpty, !seen.insert(rid).inserted { return }
       modern = true
-      turns[i].tokens = turns[i].tokens + Usage(u)
-      turns[i].calls += 1
+      turns[i].readings.append((date, Usage(u)))
       turns[i].model = p["model"] as? String ?? turns[i].model
     }
     if type == "event_msg" && kind == "token_count" {
@@ -135,8 +155,7 @@ private final class Log {
         let diff = total.delta(from: previous)
         previous = total
         if diff.total > 0 {
-          turns[i].tokens = turns[i].tokens + diff
-          turns[i].calls += 1
+          turns[i].readings.append((date, diff))
         }
       }
       if let r = p["rate_limits"] as? Map, (r["limit_id"] as? String ?? "codex") == "codex" {
@@ -238,6 +257,7 @@ actor Monitor {
     r.files = Set(r.turns.map(\.file)).count
     r.limits = windows.values.sorted { $0.minutes < $1.minutes }
     r.turns.sort { $0.start > $1.start }
+    r.summarize()
     return r
   }
   func handoff(_ file: URL) throws -> String {

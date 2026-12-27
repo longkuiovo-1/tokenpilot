@@ -1,4 +1,3 @@
-import Charts
 import SwiftUI
 
 func tone(_ light: Int, _ dark: Int) -> Color {
@@ -78,7 +77,10 @@ struct Side: View {
           Circle().fill(s.watching ? mint : muted).frame(width: 7, height: 7)
           Text(s.watching ? "用量监控中" : "监控已暂停")
           Spacer()
-          Text("v0.4.1")
+          Text(
+            "v"
+              + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+                ?? "—"))
         }.hint().padding(.horizontal, 12).padding(.top, 10)
       }
     }.padding(.horizontal, 10).padding(.top, 39).padding(.bottom, 20).frame(
@@ -197,23 +199,28 @@ struct Overview: View {
   var body: some View {
     let u = s.r.stats(1)
     let week = s.r.stats(7)
+    let hasWeek = s.r.week.contains { $0.usage != nil }
     let today = s.records.filter { Calendar.current.isDateInToday($0.date) }
     VStack(spacing: 15) {
       HStack(spacing: 12) {
         Metric(
-          title: "今日 Codex", value: number(u.total),
-          footer: "输入 " + brief(u.input) + "  /  输出 " + brief(u.output), icon: "bolt.fill")
+          title: "今日 Codex", value: s.r.week.last?.usage == nil ? "—" : number(u.total),
+          footer: s.r.week.last?.usage == nil
+            ? "尚无本地用量记录" : "输入 " + brief(u.input) + "  /  输出 " + brief(u.output), icon: "bolt.fill")
         Metric(
-          title: "近 7 天 Codex", value: number(week.total),
-          footer: "缓存命中 " + brief(week.cached) + " 输入 tokens", icon: "calendar", color: mint)
+          title: "近 7 天 Codex",
+          value: hasWeek ? number(week.total) : "—",
+          footer: hasWeek ? "缓存命中 " + brief(week.cached) + " 输入 tokens" : "尚无本地用量记录",
+          icon: "calendar", color: mint)
         Metric(
-          title: "今日 DeepSeek", value: number(today.reduce(0) { $0 + $1.total }),
-          footer: "本应用共 \(today.count) 次调用", icon: "sparkles", color: blue)
+          title: "今日 DeepSeek · 手动", value: number(today.reduce(0) { $0 + $1.total }),
+          footer: today.isEmpty ? "未调用 · 自动保护仅在本地运行" : "本应用共 \(today.count) 次调用", icon: "sparkles",
+          color: blue)
       }
       HStack(alignment: .top, spacing: 14) {
-        Weekly(s: s).tile()
+        Weekly(values: s.r.week).tile()
         VStack(alignment: .leading, spacing: 13) {
-          Text("会员额度快照").font(.headline)
+          Text("Codex 额度快照").font(.headline)
           if s.r.limits.isEmpty {
             Text("尚无有效的 Codex 额度记录").hint()
           }
@@ -235,6 +242,7 @@ struct Overview: View {
             }.help("记录于 " + w.date.formatted())
           }
           Spacer(minLength: 0)
+          Text("按各自的额度周期累计").hint()
           if let stamp = s.r.limits.map(\.date).min() {
             Text("快照 · " + stamp.formatted(.dateTime.month().day().hour().minute())).hint()
           } else {
@@ -254,60 +262,62 @@ struct Overview: View {
           TurnLine(t: t, warnings: s.warnings(t))
         }
       }.tile()
-      Text("按任务开始日归集，含缓存输入，已过滤自动审核。Token 数与会员额度没有固定换算关系。").hint().frame(
+      Text("按每次用量记录的本地日期汇总，含缓存输入。最近任务显示整轮合计。Token 数与会员额度没有固定换算关系。").hint().frame(
         maxWidth: .infinity, alignment: .leading)
     }
   }
 }
-struct DayValue: Identifiable {
-  let id: Int, date: Date, input: Int, output: Int
-  var total: Int { input + output }
-}
 struct Weekly: View {
-  @ObservedObject var s: State
+  let values: [DayValue]
+  private typealias HoverState = SwiftUI.State<Date?>
+  @HoverState private var hovered: Date? = nil
   var body: some View {
-    let values: [DayValue] = (0..<7).map { i in
-      let date = Calendar.current.date(byAdding: .day, value: i - 6, to: Date())!
-      let usage = s.r.turns.filter { Calendar.current.isDate($0.start, inSameDayAs: date) }.reduce(
-        Usage()
-      ) { $0 + $1.tokens }
-      return DayValue(id: i, date: date, input: usage.input, output: usage.output)
-    }
-    VStack(alignment: .leading, spacing: 14) {
+    let peak = max(1, values.compactMap { $0.usage?.total }.max() ?? 0)
+    let focus = values.first { $0.date == hovered } ?? values.last
+    VStack(alignment: .leading, spacing: 12) {
       HStack {
         Text("近 7 天用量").font(.headline)
         Spacer()
-        Circle().fill(blue).frame(width: 7, height: 7)
-        Text("输入与输出 · tokens").hint()
+        if let focus {
+          Text(
+            (focus.date == values.last?.date ? "今天 " : "") + label(focus) + "  ·  "
+              + (focus.usage.map { number($0.total) + " tokens" } ?? "暂无本地记录")
+          )
+          .monospacedDigit().foregroundStyle(blue).lineLimit(1).minimumScaleFactor(0.75)
+        }
       }
-      Chart(values) { v in
-        AreaMark(x: .value("日期", v.id), y: .value("用量", v.total)).foregroundStyle(
-          LinearGradient(
-            colors: [blue.opacity(0.28), blue.opacity(0.01)], startPoint: .top, endPoint: .bottom))
-        LineMark(x: .value("日期", v.id), y: .value("用量", v.total)).foregroundStyle(blue).lineStyle(
-          StrokeStyle(lineWidth: 2.2))
-        PointMark(x: .value("日期", v.id), y: .value("用量", v.total)).foregroundStyle(blue).symbolSize(
-          26)
-      }.chartXAxis {
-        AxisMarks(values: Array(0..<7)) { idx in
-          AxisValueLabel {
-            if let i = idx.as(Int.self), values.indices.contains(i) {
-              Text(i == 6 ? "今天" : values[i].date.formatted(.dateTime.month(.defaultDigits).day()))
-                .font(.caption).foregroundStyle(muted)
+      GeometryReader { g in
+        HStack(alignment: .bottom, spacing: 2) {
+          ForEach(values) { day in
+            let active = day.date == focus?.date
+            let height = max(0, g.size.height - 54) * CGFloat(day.usage?.total ?? 0) / CGFloat(peak)
+            VStack(spacing: 6) {
+              Spacer(minLength: 0)
+              Text(day.usage.map { brief($0.total) } ?? "—")
+                .font(.system(size: 11, weight: .medium)).minimumScaleFactor(0.7).lineLimit(1)
+                .foregroundStyle(active ? blue : muted)
+              RoundedRectangle(cornerRadius: 4).fill(blue.opacity(active ? 1 : 0.55))
+                .frame(maxWidth: 34).frame(height: height)
+              Text(label(day)).font(.caption).foregroundStyle(active ? blue : muted).lineLimit(1)
             }
+            .monospacedDigit().frame(maxWidth: .infinity).contentShape(Rectangle())
+            .onHover { inside in
+              if inside { hovered = day.date } else if hovered == day.date { hovered = nil }
+            }
+            .help(
+              day.usage.map {
+                "输入 " + number($0.input) + "（含缓存 " + number($0.cached) + "） · 输出 "
+                  + number($0.output)
+              } ?? "没有本机用量记录")
           }
         }
-      }.chartYAxis {
-        AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { v in
-          AxisGridLine(stroke: StrokeStyle(lineWidth: 0.7, dash: [4, 4])).foregroundStyle(
-            outlineColor)
-          AxisValueLabel { if let n = v.as(Int.self) { Text(brief(n)).foregroundStyle(muted) } }
-        }
-      }.chartXScale(range: .plotDimension(startPadding: 15, endPadding: 18))
-        .help(
-          values.map { $0.date.formatted(date: .numeric, time: .omitted) + "  " + number($0.total) }
-            .joined(separator: "\n"))
-    }.frame(height: 202)
+      }
+      Text("本机时区 · " + TimeZone.current.identifier + "    「—」表示没有用量记录").hint()
+    }.frame(height: 210)
+  }
+  private func label(_ day: DayValue) -> String {
+    let date = Calendar.current.dateComponents([.month, .day], from: day.date)
+    return "\(date.month ?? 0)/\(date.day ?? 0)"
   }
 }
 struct EmptyReport: View {
@@ -332,7 +342,8 @@ struct TurnLine: View {
       Spacer()
       Text(warnings.isEmpty ? t.label : "需关注").foregroundStyle(
         !warnings.isEmpty ? Color.orange : t.active ? mint : muted)
-      Text(number(t.tokens.total)).monospacedDigit().bold().frame(width: 103, alignment: .trailing)
+      Text(t.readings.isEmpty ? "—" : number(t.tokens.total)).monospacedDigit().bold().frame(
+        width: 103, alignment: .trailing)
     }.font(.system(size: 13)).frame(height: 22)
   }
 }
