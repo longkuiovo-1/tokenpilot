@@ -1,0 +1,5 @@
+case,raw_in,raw_out,raw_hit,local_in,local_out,local_hit,edit_in,edit_out,edit_hit,final_in,final_out,final_hit,raw_ok,local_ok,final_ok,fallback
+short,47,1,0,47,1,0,182,21,0,47,1,0,true,true,true,true
+logs,1442,1,1280,66,1,0,202,9,0,66,1,0,true,true,true,true
+mixed,486,2,256,96,2,0,232,22,0,96,2,0,true,true,true,true
+handoff,320,1,128,320,1,128,455,16,256,320,1,128,true,true,true,true
