@@ -6,6 +6,11 @@ import SwiftUI
   var body: some Scene {
     Window("TokenPilot", id: "main") {
       RootView(s: state).task { state.start() }
+        .onReceive(
+          NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+        ) { _ in
+          if state.needsReview { state.checkHooks() }
+        }
     }.windowStyle(.hiddenTitleBar).defaultSize(width: 1120, height: 790)
     MenuBarExtra {
       Tray(s: state)

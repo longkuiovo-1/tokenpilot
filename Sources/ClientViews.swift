@@ -20,7 +20,7 @@ struct ClientsView: View {
           }.tile(14)
         }
       }
-      let live = s.triggered.count == hookEvents.count
+      let live = s.hookReady
       VStack(alignment: .leading, spacing: 14) {
         HStack(spacing: 14) {
           Image(systemName: "terminal.fill").font(.title).foregroundStyle(live ? mint : blue).frame(
@@ -38,6 +38,13 @@ struct ClientsView: View {
             }
           }
           Spacer()
+          if s.needsReview && !s.outdated {
+            Button("打开审阅终端") {
+              if !NSWorkspace.shared.open(HookStatus.launcher) {
+                s.message("无法打开终端，请在 Codex 输入 /hooks。", true)
+              }
+            }.buttonStyle(.borderedProminent)
+          }
           if s.linked { Button("移除 Hook") { s.link(enabled: false) } }
           if !s.linked || s.outdated {
             Button(s.outdated ? "更新 Hook" : "安装 Hook") { s.link(enabled: true) }
@@ -47,12 +54,17 @@ struct ClientsView: View {
         Divider()
         HStack(spacing: 14) {
           ForEach(Array(zip(hookEvents, ["提交前预估", "读取前去重", "输出压缩"])), id: \.0) { event, caption in
-            let active = s.triggered.contains(event)
-            Label(caption, systemImage: active ? "checkmark.circle.fill" : "circle.dashed")
-              .foregroundStyle(active ? mint : muted).font(.callout).help(event)
+            let state = s.hookStates[event] ?? .unknown
+            let done = state == .ready && s.triggered.contains(event)
+            Label(
+              caption + (s.linked ? " · " + (done ? "已触发" : state.rawValue) : ""),
+              systemImage: done ? "checkmark.circle.fill" : "circle.dashed"
+            )
+            .foregroundStyle(state == .ready ? mint : state == .unknown ? muted : brand)
+            .font(.callout).help(event)
           }
           Spacer()
-          Text("~/.codex/hooks.json").hint()
+          if !s.linked { Text("~/.codex/hooks.json").hint() }
         }
         Text(s.hookHelp).hint().fixedSize(horizontal: false, vertical: true)
       }.tile()

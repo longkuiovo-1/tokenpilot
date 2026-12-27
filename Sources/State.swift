@@ -36,19 +36,44 @@ class Notifications: NSObject, UNUserNotificationCenterDelegate {
   @Published var triggered = Set<String>()
   private let hookSource = Bundle.main.bundleURL.appendingPathComponent(
     "Contents/Helpers/tokenpilot-hook")
+  @Published var hookStates = [String: HookStatus]()
+  @Published var checkingHooks = false
+  var needsReview: Bool {
+    hookStates.values.contains(.review) || hookStates.values.contains(.disabled)
+  }
+  var hookReady: Bool { linked && !outdated && hookEvents.allSatisfy { hookStates[$0] == .ready } }
   var hookLabel: String {
     if !linked { return "未安装" }
     if outdated { return "需要更新" }
-    if triggered.isEmpty { return "已安装 · 待验证" }
-    if triggered.count < hookEvents.count { return "已触发 · " + String(triggered.count) + "/3" }
-    return "已触发全部事件"
+    if checkingHooks { return "正在检查 Codex" }
+    if hookStates.values.contains(.disabled) { return "部分事件已停用" }
+    let waiting = hookStates.values.filter { $0 == .review }.count
+    if waiting > 0 { return "等待 Codex 信任 · " + String(waiting) + " 项" }
+    if hookStates.values.contains(.missing) { return "Codex 未加载全部事件" }
+    if !hookReady { return "已安装 · 信任状态未知" }
+    return triggered.isEmpty ? "已就绪 · 等待任务" : "已就绪 · 收到 " + String(triggered.count) + "/3 项事件"
   }
   var hookHelp: String {
-    if !linked { return "安装后在 Codex「设置 → Hooks」或命令行 /hooks 确认信任。自动处理仅在本机进行。" }
-    if outdated { return "本机仍在使用其他版本。更新后请重启 Codex，重新检查 /hooks。" }
-    if triggered.isEmpty { return "尚未收到新事件。请在 Codex「设置 → Hooks」或命令行 /hooks 检查信任，再发一条任务。" }
-    if triggered.count < hookEvents.count { return "部分事件尚未触发。请让 Codex 读取一份项目文件，或在 /hooks 中检查剩余事件。" }
-    return "直接在 Codex 里工作即可。退出此 App 后，自动规则仍然生效。"
+    if !linked { return "安装后在 Codex 审阅本地程序。自动处理不调用 DeepSeek。" }
+    if outdated { return "请更新本机 Hook，随后在 Codex 检查信任。" }
+    if checkingHooks { return "只查询本机事件，不提交任务。" }
+    if needsReview {
+      return
+        "只审阅指向 TokenPilot/tokenpilot-hook 的项目。可在 Codex 设置 → Hooks 操作，或打开终端，在 Codex 输入 /hooks。返回时会重新检查。"
+    }
+    if !hookReady {
+      return "请在 Codex 设置 → Hooks 或 CLI 的 /hooks 检查配置。使用默认 ~/.codex 目录，必要时重启 Codex 后刷新。"
+    }
+    return "直接在 Codex 发任务即可。只有符合条件的重复读取和日志才会计入，退出此 App 后仍可运行。"
+  }
+  func checkHooks() {
+    guard linked, !outdated, !checkingHooks else { return }
+    checkingHooks = true
+    Task {
+      let result = await Task.detached(priority: .utility) { try? HookStatus.inspect() }.value
+      hookStates = linked ? result ?? [:] : [:]
+      checkingHooks = false
+    }
   }
   @Published var days = 1
   @Published var measureOriginal = ""
@@ -59,6 +84,7 @@ class Notifications: NSObject, UNUserNotificationCenterDelegate {
   private let pairFile = ActivityStore.local.root.appendingPathComponent("comparisons.json")
   func readActivity() {
     linked = Integration.current.installed
+    if !linked { hookStates = [:] }
     outdated =
       linked
       && !FileManager.default.contentsEqual(
@@ -81,6 +107,7 @@ class Notifications: NSObject, UNUserNotificationCenterDelegate {
     do {
       try Integration.current.set(enabled: enabled, source: hookSource)
       readActivity()
+      checkHooks()
       message(
         enabled
           ? "配置已写入，请重启 Codex 并在「设置 → Hooks」或命令行 /hooks 审阅。" : "已移除 TokenPilot 的接入配置，请重启 Codex。")
@@ -219,6 +246,7 @@ class Notifications: NSObject, UNUserNotificationCenterDelegate {
   func start() {
     if started { return }
     started = true
+    checkHooks()
     UNUserNotificationCenter.current().delegate = Notifications.shared
     Task {
       while !Task.isCancelled {

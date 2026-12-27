@@ -10,33 +10,35 @@
 
 ## 快速开始
 
-需要 macOS 14 或更高版本、Apple Command Line Tools 和支持 [Hooks](https://developers.openai.com/codex/hooks/) 的 Codex。缺少编译工具时先运行 `xcode-select --install`。
+需要 macOS 14 或更高版本和支持 [Hooks](https://developers.openai.com/codex/hooks/) 的 Codex，使用默认的 `~/.codex` 目录。自动保护在本机运行，无需 DeepSeek 密钥。
 
-### 只装 Hook
+1. Apple 芯片的 Mac 可在 [Releases](https://github.com/shilongwen-1/tokenpilot/releases) 下载名称以 `macOS-arm64.zip` 结尾的应用包，解压后将 TokenPilot 拖入「应用程序」并打开。应用仅作本地签名，未获 Apple 公证。如果系统拦截，请先核实来源，参阅 [Apple 的安全说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)，也可选择下方的源码构建。
+2. 在「自动保护」点一次「安装 Hook」。在 Codex「设置 → Hooks」或 CLI 的 `/hooks` 中核对并信任指向 `TokenPilot/tokenpilot-hook` 的三项事件。如果列表没有更新，重启 Codex。已有接入显示「已就绪」时可跳过安装和审阅。
+3. 照常给 Codex 发任务，例如「读取 app.log，找出最后一个错误码」。可以退出 TokenPilot。只有命中规则时才会计入节省报告。
+
+### 为什么有三项
+
+Codex 在三个时机调用同一个本地程序。提交前估算本轮用量，工具执行前拦截未变文件的重复读取，执行后折叠重复日志并记录连续失败。日常发任务无需再次确认。
+
+自动保护不会改写输入框里的文字、切换 Codex 模型或向 DeepSeek 发送数据。粘贴到正文的日志不经过工具压缩。需要逐行原文时，在任务开头加 `[TP:RAW]`。
+
+## 从源码构建
+
+需要 Apple Command Line Tools，缺少时先运行 `xcode-select --install`。
 
 ```bash
 git clone https://github.com/shilongwen-1/tokenpilot.git
 cd tokenpilot
-./build.sh --hook-only
-./build/tokenpilot-hook install
-```
-
-重启 Codex，在桌面端的「设置 → Hooks」或 Codex CLI 的 `/hooks` 中审阅指向 `TokenPilot/tokenpilot-hook` 的三项事件。经你信任后，Codex 才会调用它们。
-
-直接让 Codex 读取项目里的日志，例如「读取 app.log，找出最后一个错误码」。读取工具返回大量相同的普通日志时，TokenPilot 保留一份并标明次数，保留警告和错误行。需要逐行原文时，在任务开头加 `[TP:RAW]`。
-
-Hook 不改写输入框里的文字，不切换 Codex 模型，也不会向 DeepSeek 发送数据。粘贴到正文的日志不经过工具压缩。可在 Mac App 限制正文长度，默认只预估。运行 `./build/tokenpilot-hook status` 查看最近事件与统计，运行 `./build/tokenpilot-hook uninstall` 移除接入。
-
-### 使用图形界面
-
-在仓库目录执行以下命令。
-
-```bash
 ./build.sh
 open build/TokenPilot.app
 ```
 
-首次使用可以在「自动保护」点击「安装 Hook」，然后完成上面的信任步骤。两种方式共用配置，选一种即可。「最近事件」可以确认 Codex 是否调用了 Hook。
+如果只需要命令行，在仓库目录用以下两条命令替代最后两行，随后在 Codex 完成上面的审阅。两种方式共用配置。
+
+```bash
+./build.sh --hook-only
+./build/tokenpilot-hook install
+```
 
 ## 统计范围
 

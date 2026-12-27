@@ -21,6 +21,7 @@ fi
 swiftc scripts/Icon.swift -o "$temp/icon"
 "$temp/icon" "$temp/TokenPilot.iconset" "$app/Contents/Resources/TokenPilot.icns"
 cp Resources/Info.plist "$app/Contents/"
+cp Resources/Codex.command "$app/Contents/Resources/"
 swiftc -swift-version 5 -target "$(uname -m)-apple-macosx14.0" -parse-as-library -whole-module-optimization -O Sources/Shared/*.swift Sources/*.swift -o "$app/Contents/MacOS/TokenPilot"
 codesign --force --sign - --identifier local.tokenpilot.mac "$app"
 codesign --verify --strict "$app"
