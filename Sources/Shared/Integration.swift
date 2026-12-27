@@ -28,6 +28,16 @@ struct Integration {
       }
     }
   }
+  // Events from before a reinstall are historical, not evidence the new helper is running.
+  func receivedEvents(_ data: ActivityData) -> Set<String> {
+    guard
+      let changed = try? helper.resourceValues(forKeys: [.contentModificationDateKey])
+        .contentModificationDate,
+      let configured = try? config.resourceValues(forKeys: [.contentModificationDateKey])
+        .contentModificationDate
+    else { return [] }
+    return Set(hookEvents.filter { (data.events?[$0] ?? .distantPast) >= max(changed, configured) })
+  }
   func set(enabled: Bool, source: URL) throws {
     let fm = FileManager.default
     let url = config

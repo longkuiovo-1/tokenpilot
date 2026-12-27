@@ -12,34 +12,9 @@ struct GuardEngine {
       ], "systemMessage": reason,
     ]
   }
-  // Only recognize unambiguous full-file cat commands. Never execute or expand shell syntax.
-  static func fileStamp(_ name: String, _ args: Map, cwd: String) -> (
-    key: String, stamp: String, size: Int
-  )? {
-    guard name == "Bash", let cmd = args["command"] as? String,
-      cmd.range(
-        of: #"^(?:/bin/)?cat[ \t]+(?:--[ \t]+)?[./a-zA-Z0-9_][./a-zA-Z0-9_-]*$"#,
-        options: .regularExpression) != nil,
-      let last = cmd.split(whereSeparator: { $0.isWhitespace }).last
-    else { return nil }
-    let path = String(last)
-    guard !path.isEmpty, !path.contains("\u{0}"), cwd.hasPrefix("/") else { return nil }
-    let dir = URL(fileURLWithPath: cwd, isDirectory: true).standardizedFileURL
-      .resolvingSymlinksInPath()
-    let url = URL(fileURLWithPath: path, relativeTo: dir).standardizedFileURL
-      .resolvingSymlinksInPath()
-    guard url.path.hasPrefix(dir.path + "/"),
-      let attr = try? FileManager.default.attributesOfItem(atPath: url.path),
-      attr[.type] as? FileAttributeType == .typeRegular,
-      let size = attr[.size] as? Int, size >= 512,
-      let modified = attr[.modificationDate] as? Date,
-      let inode = attr[.systemFileNumber] as? NSNumber
-    else { return nil }
-    return (
-      fingerprint(url.path), "\(inode)-\(modified.timeIntervalSince1970.bitPattern)-\(size)", size
-    )
-  }
-  static func outcome(_ p: Map, fileSize: Int?) -> (failed: Bool, known: Bool, signature: String) {
+  static func outcome(_ p: Map, file: ReadRequest?) -> (
+    failed: Bool, known: Bool, signature: String
+  ) {
     let response = p["tool_response"]
     let body = response as? Map ?? [:]
     let raw =
@@ -47,15 +22,16 @@ struct GuardEngine {
       as? String ?? ""
     let code = body["exit_code"] as? Int ?? body["exitCode"] as? Int ?? body["exit_status"] as? Int
     // Codex can return just the raw shell output. Never cache a short or truncated read.
-    let complete = (response as? String)?.utf8.count == fileSize && fileSize != nil
+    let complete = file?.complete(raw) == true && response is String
     let header = String(raw.prefix(600)).components(separatedBy: "\nOutput:").first ?? ""
     let failed =
       (code ?? 0) != 0 || body["is_error"] as? Bool == true || body["isError"] as? Bool == true
       || (body["error"] != nil && !(body["error"] is NSNull) && (body["error"] as? String) != "")
-      || header.range(
-        of:
-          #"(?im)^(?:process exited with code [1-9]|exit code[: ]+[1-9]|error:|permission denied|cat: .*no such file)"#,
-        options: .regularExpression) != nil
+      || (!complete
+        && header.range(
+          of:
+            #"(?im)^(?:process exited with code [1-9]|exit code[: ]+[1-9]|error:|permission denied|cat: .*no such file)"#,
+          options: .regularExpression) != nil)
     let text = String(raw.prefix(1000)).replace(#"(?im)^(?:chunk id:|wall time:).*\n"#, "")
     return (
       failed,
@@ -75,23 +51,41 @@ struct GuardEngine {
       let category = Forecast.category(prompt)
       let samples = (cached?.count == 3 ? cached?[category] : nil) ?? []
       let forecast = Forecast(prompt, history: samples)
+      let preserve =
+        prompt.range(
+          of:
+            #"(?i)\[TP:RAW\]|不要(?:压缩|折叠|去重)|逐行原样|原始日志|原封不动|完整原文|逐行输出|不要删减|verbatim|uncompressed|raw logs?"#,
+          options: .regularExpression) != nil
+      let input = prompt.estimate
       let message =
-        "TokenPilot · 输入约 " + brief(prompt.estimate) + " · 整轮粗估 " + forecast.range
+        "TokenPilot · 输入约 " + brief(input) + " · 整轮粗估 " + forecast.range
         + " tokens · 可选 DeepSeek " + (forecast.model == ModelID.pro ? "Pro" : "Flash") + " / "
         + forecast.effort
-      try store.update { db in
+      return try store.update { db -> Map in
+        db.received(event)
+        if let limit = db.promptLimit, limit > 0, input > limit {
+          let reason =
+            "TokenPilot 已拦截本次提交。正文约 " + number(input) + " tokens，超过设置的 " + number(limit)
+            + "。可改为让 Codex 读取本地日志文件，或调整「自动保护」中的输入上限。"
+          db.record(key, reason) {
+            $0.prompts += 1
+            $0.overLimit = ($0.overLimit ?? 0) + 1
+          }
+          return ["decision": "block", "reason": reason]
+        }
         db.sessions = db.sessions.filter { $0.value.owner != owner }
-        db.sessions[key] = Run(owner: owner)
-        db.record(key, message) { $0.prompts += 1 }
+        db.sessions[key] = Run(preserve: preserve, owner: owner)
+        let notice = message + (preserve ? " · 本轮保留原文" : "")
+        db.record(key, notice) { $0.prompts += 1 }
+        return ["systemMessage": notice]
       }
-      return ["systemMessage": message]
     }
     guard let name = p["tool_name"] as? String, let args = p["tool_input"] as? Map else {
       return [:]
     }
     let before = event == "PreToolUse"
     let cwd = args["workdir"] as? String ?? args["cwd"] as? String ?? p["cwd"] as? String ?? ""
-    let file = Self.fileStamp(name, args, cwd: cwd)
+    let file = ReadRequest(name, args, cwd: cwd)
     let callID = p["tool_use_id"] as? String ?? p["tool_call_id"] as? String
     let call = fingerprint(
       name + cwd
@@ -99,10 +93,11 @@ struct GuardEngine {
           decoding: try JSONSerialization.data(withJSONObject: args, options: .sortedKeys),
           as: UTF8.self))
     let pendingKey = fingerprint(callID ?? call)
-    let status = Self.outcome(p, fileSize: file?.size)
+    let status = Self.outcome(p, file: file)
     let paused = "TokenPilot 已暂停重复操作。请在「自动保护」恢复，或提交新的任务。"
     var waiting: UUID?
     let output: Map = try store.update { db in
+      db.received(event)
       var run = db.sessions[key] ?? Run(owner: owner)
       defer {
         run.touched = Date()
@@ -116,7 +111,7 @@ struct GuardEngine {
           waiting = run.generation
           return [:]
         }
-        if let file, db.preventReads, run.seen[file.key] == file.stamp {
+        if let file, db.preventReads, run.preserve != true, run.seen[file.key] == file.stamp {
           run.repeats = run.retry == call ? run.repeats + 1 : 1
           run.retry = call
           db.record(key, "拦截未变文件的重复读取") {
@@ -128,7 +123,7 @@ struct GuardEngine {
             db.record(key, "重复读取循环，已暂停") { $0.pauses += 1 }
             return deny(paused)
           }
-          return deny("TokenPilot：本轮已成功读取相同范围，文件未变。请复用已有内容或缩小读取范围。")
+          return deny("TokenPilot：文件未变，复用本轮已有输出或缩小范围。")
         }
         run.retry = ""
         run.repeats = 0
@@ -140,8 +135,21 @@ struct GuardEngine {
       }
       let pending = run.pending.removeValue(forKey: pendingKey)
       if !status.failed, status.known, let file, pending == file.key + file.stamp {
-        if run.seen.count >= 256 { run.seen.removeAll() }
-        run.seen[file.key] = file.stamp
+        let raw = p["tool_response"] as? String
+        run.failures = 0
+        run.lastFailure = ""
+        if (raw?.utf8.count ?? file.size) >= 512 {
+          if run.seen.count >= 256 { run.seen.removeAll() }
+          run.seen[file.key] = file.stamp
+        }
+        if run.preserve == false, db.foldLogs != false, let raw, let cut = LogReduction(raw) {
+          let count = cut.counts
+          db.record(
+            key,
+            "自动折叠 " + number(count.lines) + " 行重复日志 · 约少 " + number(count.estimated) + " tokens"
+          ) { $0.addReduction(count) }
+          return ["continue": false, "stopReason": cut.output]
+        }
       }
       if status.failed {
         let signature = call + status.signature

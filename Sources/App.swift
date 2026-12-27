@@ -33,6 +33,14 @@ struct Tray: View {
         Text(s.watching ? "监控中" : "已暂停").foregroundStyle(.secondary)
       }
       Divider()
+      let counts = s.activity.daily[ActivityData.day(Date())] ?? Counters()
+      Button {
+        go(.clients)
+      } label: {
+        Label("Codex Hook · " + s.hookLabel, systemImage: "bolt.circle")
+      }.buttonStyle(.plain)
+      Text("今日折叠 " + number(counts.reduced.lines) + " 行 · 拦截重复读取 " + number(counts.skipped) + " 次")
+        .font(.callout)
       Text("今日 Codex 用量").foregroundStyle(.secondary)
       Text(number(s.r.stats(1).total) + " tokens").font(.title2.bold()).monospacedDigit()
       ForEach(s.r.limits) { w in

@@ -23,7 +23,12 @@ struct PeriodReport {
         counts.bytes += c.bytes
         counts.pauses += c.pauses
         counts.resumed += c.resumed
-        lines.append("\(day),Codex,\(c.prompts),\(c.skipped),\(c.bytes),\(c.pauses),\(c.resumed)")
+        let cut = c.reduced
+        counts.addReduction(cut)
+        counts.overLimit = (counts.overLimit ?? 0) + (c.overLimit ?? 0)
+        lines.append(
+          "\(day),Codex,\(c.prompts),\(c.skipped),\(c.bytes),\(c.pauses),\(c.resumed),\(c.overLimit ?? 0),\(cut.calls),\(cut.lines),\(cut.before),\(cut.after),\(cut.estimated)"
+        )
       }
     }
     for pair in pairs where pair.date >= from && pair.date <= end {
@@ -39,7 +44,7 @@ struct PeriodReport {
     }
   }
   var csv: String {
-    (["日期,客户端,发送前分析,拦截读取,涉及文件字节,循环暂停,手动恢复"] + lines + [
+    (["日期,客户端,发送前分析,拦截读取,涉及文件字节,循环暂停,手动恢复,超限拦截,日志压缩次数,重复行数,原始日志字节,折叠后字节,预计少输入Token"] + lines + [
       "", "起始日期,结束日期,回复一致,未匹配,原文实耗,优化后实耗,编辑实耗,对照净差,两路核算消耗",
       "\(ActivityData.day(from)),\(ActivityData.day(to)),\(verified),\(unmatched),\(raw),\(optimized),\(editing),\(verified==0 ? "":String(net)),\(measuring)",
     ]).joined(separator: "\n") + "\n"

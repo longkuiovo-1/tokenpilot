@@ -78,7 +78,7 @@ struct Side: View {
           Circle().fill(s.watching ? mint : muted).frame(width: 7, height: 7)
           Text(s.watching ? "用量监控中" : "监控已暂停")
           Spacer()
-          Text("v0.3.0")
+          Text("v0.4.0")
         }.hint().padding(.horizontal, 12).padding(.top, 10)
       }
     }.padding(.horizontal, 10).padding(.top, 39).padding(.bottom, 20).frame(
@@ -109,6 +109,7 @@ struct Top: View {
       Spacer()
       if let last = s.last { Text(last.formatted(date: .omitted, time: .standard) + " 更新").hint() }
       Button {
+        s.readActivity()
         s.refresh()
       } label: {
         Image(systemName: "arrow.clockwise").font(.system(size: 14))

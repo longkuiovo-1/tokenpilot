@@ -20,41 +20,82 @@ struct ClientsView: View {
           }.tile(14)
         }
       }
-      VStack(alignment: .leading, spacing: 15) {
+      let live = s.triggered.count == hookEvents.count
+      VStack(alignment: .leading, spacing: 14) {
         HStack(spacing: 14) {
-          Image(systemName: "terminal.fill").font(.title).foregroundStyle(blue).frame(
+          Image(systemName: "terminal.fill").font(.title).foregroundStyle(live ? mint : blue).frame(
             width: 46, height: 46
           )
-          .background(blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+          .background((live ? mint : blue).opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
           VStack(alignment: .leading, spacing: 5) {
-            Text("直接在 Codex 发任务").font(.title2.bold())
-            Text("本机自动分析与拦截，退出 Mac App 后仍可运行。").foregroundStyle(muted)
+            Text("Codex 自动优化").font(.title2.bold())
+            HStack(spacing: 7) {
+              Circle().fill(live ? mint : (s.linked ? brand : muted)).frame(width: 7, height: 7)
+              Text(s.hookLabel).fontWeight(.medium)
+              if let last = s.activity.events?.values.max(), !s.triggered.isEmpty {
+                Text("最近触发 " + last.formatted(date: .numeric, time: .shortened)).hint()
+              }
+            }
           }
           Spacer()
-          Button(s.linked ? "移除 Hook" : "启用 Hook") { s.link(enabled: !s.linked) }
-            .buttonStyle(.borderedProminent).controlSize(.large).tint(s.linked ? muted : brand)
+          if s.linked { Button("移除 Hook") { s.link(enabled: false) } }
+          if !s.linked || s.outdated {
+            Button(s.outdated ? "更新 Hook" : "安装 Hook") { s.link(enabled: true) }
+              .buttonStyle(.borderedProminent).controlSize(.large).tint(brand)
+          }
         }
         Divider()
-        HStack(spacing: 8) {
-          Circle().fill(s.linked ? blue : muted).frame(width: 7, height: 7)
-          Text(s.linked ? "已写入配置" : "未配置").fontWeight(.medium)
-          Text("~/.codex/hooks.json").hint()
+        HStack(spacing: 14) {
+          ForEach(Array(zip(hookEvents, ["提交前预估", "读取前去重", "输出压缩"])), id: \.0) { event, caption in
+            let active = s.triggered.contains(event)
+            Label(caption, systemImage: active ? "checkmark.circle.fill" : "circle.dashed")
+              .foregroundStyle(active ? mint : muted).font(.callout).help(event)
+          }
           Spacer()
-          Text(
-            s.activity.recent.first.map {
-              "上次事件 " + $0.date.formatted(date: .numeric, time: .shortened)
-            } ?? "尚未收到事件"
-          ).hint()
+          Text("~/.codex/hooks.json").hint()
         }
+        Text(s.hookHelp).hint().fixedSize(horizontal: false, vertical: true)
       }.tile()
-      Label(
-        "首次启用后重启 Codex，在 /hooks 中审阅并信任 TokenPilot。发送任务后，可在下方确认是否收到事件。", systemImage: "info.circle"
-      ).hint().fixedSize(horizontal: false, vertical: true)
-      Text("保护规则").font(.headline)
+      let today = s.activity.daily[ActivityData.day(Date())] ?? Counters()
+      HStack(spacing: 12) {
+        Metric(
+          title: "今日自动折叠", value: number(today.reduced.lines) + " 行",
+          footer: "处理 " + number(today.reduced.calls) + " 份输出",
+          icon: "text.line.first.and.arrowtriangle.forward", color: blue)
+        Metric(
+          title: "日志预计少输入", value: brief(today.reduced.estimated), footer: "tokens · 仅压缩部分",
+          icon: "arrow.down.right", color: mint)
+        Metric(
+          title: "阻止重复读取", value: number(today.skipped) + " 次",
+          footer: "暂停循环 " + number(today.pauses) + " 次", icon: "doc.on.doc")
+      }
+      HStack {
+        Text("自动规则").font(.headline)
+        Spacer()
+        Button("查看节省报告") { s.page = .reports }.buttonStyle(.link)
+      }
       VStack(spacing: 0) {
-        Row(title: "提交时预估消耗 · 保留原文，不调用 DeepSeek") { Text("随 Hook 启用").hint() }
+        Row(title: "提交前拦截超长正文 · 按预估 Token 数") {
+          Picker(
+            "正文上限",
+            selection: Binding(
+              get: { s.activity.promptLimit ?? 0 }, set: { v in s.control { $0.promptLimit = v } })
+          ) {
+            Text("只预估").tag(0)
+            ForEach([2000, 4000, 8000, 16000, 32000], id: \.self) { v in Text(number(v)).tag(v) }
+          }.frame(width: 130)
+        }
         Divider()
-        Row(title: "跳过本轮已成功读取且未变的文件 · 仅简单 cat 命令") {
+        Row(title: "自动折叠连续相同的 INFO、DEBUG、TRACE 日志") {
+          Toggle(
+            "压缩日志",
+            isOn: Binding(
+              get: { s.activity.foldLogs != false },
+              set: { flag in s.control { $0.foldLogs = flag } })
+          ).toggleStyle(.switch)
+        }
+        Divider()
+        Row(title: "跳过同轮未变的文件读取 · cat、head、tail、sed") {
           Toggle(
             "去重",
             isOn: Binding(
@@ -77,7 +118,7 @@ struct ClientsView: View {
           ).toggleStyle(.switch)
         }
       }.tile(0)
-      Text("暂停后，下一次工具调用最多等待 60 秒。可在此恢复，超时将拒绝执行。也可以直接在 Codex 提交新任务。").hint().fixedSize(
+      Text("如需原始输出，在任务开头加 [TP:RAW] 即可跳过本轮去重与压缩。循环暂停后可在此恢复，下一次工具调用最多等待 60 秒。").hint().fixedSize(
         horizontal: false, vertical: true)
       HStack {
         Text("最近事件").font(.headline)
@@ -119,7 +160,8 @@ struct SavingsView: View {
       }
       HStack(spacing: 12) {
         Metric(
-          title: "发送前分析", value: number(totals.prompts), footer: "Codex Hook",
+          title: "发送前分析", value: number(totals.prompts),
+          footer: "超限拦截 " + number(totals.overLimit ?? 0) + " 次",
           icon: "text.magnifyingglass", color: blue)
         Metric(
           title: "重复读取拦截", value: number(totals.skipped),
@@ -130,32 +172,22 @@ struct SavingsView: View {
           title: "循环暂停", value: number(totals.pauses),
           footer: "手动恢复 " + number(totals.resumed) + " 次", icon: "pause.circle")
       }
-      VStack(alignment: .leading, spacing: 15) {
+      let cut = totals.reduced
+      VStack(alignment: .leading, spacing: 14) {
         HStack {
-          Label("DeepSeek 用量对照 · 手动核算", systemImage: "arrow.left.arrow.right").font(.headline)
+          Label("Codex 自动压缩", systemImage: "text.alignleft").font(.headline)
           Spacer()
-          Text("单位 · tokens").hint()
+          Text(number(cut.calls) + " 份输出 · 折叠 " + number(cut.lines) + " 行").hint()
         }
-        if report.verified > 0 {
-          Text((report.net < 0 ? "净增 " : "净省 ") + number(abs(report.net))).font(
-            .system(size: 30, weight: .bold, design: .rounded)
-          ).foregroundStyle(report.net < 0 ? brand : mint)
-          ValueBar(
-            title: "原文执行", value: report.raw,
-            high: max(report.raw, report.optimized + report.editing), tint: blue)
-          ValueBar(
-            title: "优化执行 + 编辑", value: report.optimized + report.editing,
-            high: max(report.raw, report.optimized + report.editing), tint: mint)
+        if cut.calls > 0 {
+          Text("预计少输入 " + number(cut.estimated) + " tokens").font(.title2.bold()).foregroundStyle(
+            mint)
+          ValueBar(title: "原始输出 · B", value: cut.before, high: cut.before, tint: blue)
+          ValueBar(title: "返回文本 · B", value: cut.after, high: cut.before, tint: mint)
+          Text("实际缩短 " + number(cut.savedBytes) + " 字节。Token 数为本地估算，不含重复读取拦截，不能换算为会员额度。").hint()
         } else {
-          Text("暂无实测").font(.title2.bold())
-          Text("在优化工作台处理一条任务后，选择「核算用量」即可对比两路实际消耗。").foregroundStyle(muted)
+          Text("这段时间还没有折叠日志。让 Codex 读取日志文件，命中规则后会自动记入。").foregroundStyle(muted)
         }
-        Divider()
-        Text(
-          "回复一致 " + number(report.verified) + " 组  ·  未匹配 " + number(report.unmatched)
-            + " 组  ·  两路核算请求共用 " + number(report.measuring) + " tokens"
-        ).hint()
-        Button("前往优化工作台") { s.page = .lab }
       }.tile()
       VStack(alignment: .leading, spacing: 12) {
         Text("每日明细").font(.headline)
@@ -169,13 +201,45 @@ struct SavingsView: View {
             Text(
               "分析 \(item.counts.prompts)    拦截 \(item.counts.skipped)    暂停 \(item.counts.pauses)"
             ).foregroundStyle(muted)
-            Text(item.verified == 0 ? "—" : (item.net < 0 ? "净增 " : "净省 ") + number(abs(item.net)))
-              .frame(width: 126, alignment: .trailing)
+            Text(
+              item.counts.reduced.calls == 0
+                ? "—" : "约省 " + number(item.counts.reduced.estimated) + " tokens"
+            )
+            .frame(width: 175, alignment: .trailing)
           }
         }
       }.tile()
-      Text("净差只统计完成且回复一致的对照，含编辑开销。核算会真实执行两次并分别收费，不能证明实际账单或 Codex 会员额度减少。文件大小不折算为 Token。").hint()
-        .fixedSize(horizontal: false, vertical: true)
+      if report.verified + report.unmatched > 0 {
+        VStack(alignment: .leading, spacing: 15) {
+          HStack {
+            Label("DeepSeek 用量对照 · 手动核算", systemImage: "arrow.left.arrow.right").font(.headline)
+            Spacer()
+            Text("单位 · tokens").hint()
+          }
+          if report.verified > 0 {
+            Text((report.net < 0 ? "净增 " : "净省 ") + number(abs(report.net))).font(
+              .system(size: 30, weight: .bold, design: .rounded)
+            ).foregroundStyle(report.net < 0 ? brand : mint)
+            ValueBar(
+              title: "原文执行", value: report.raw,
+              high: max(report.raw, report.optimized + report.editing), tint: blue)
+            ValueBar(
+              title: "优化执行 + 编辑", value: report.optimized + report.editing,
+              high: max(report.raw, report.optimized + report.editing), tint: mint)
+          } else {
+            Text("暂无实测").font(.title2.bold())
+            Text("在优化工作台处理一条任务后，选择「核算用量」即可对比两路实际消耗。").foregroundStyle(muted)
+          }
+          Divider()
+          Text(
+            "回复一致 " + number(report.verified) + " 组  ·  未匹配 " + number(report.unmatched)
+              + " 组  ·  两路核算请求共用 " + number(report.measuring) + " tokens"
+          ).hint()
+          Button("前往优化工作台") { s.page = .lab }
+        }.tile()
+        Text("净差只统计完成且回复一致的对照，含编辑开销。核算会真实执行两次并分别收费，不能证明实际账单或 Codex 会员额度减少。文件大小不折算为 Token。").hint()
+          .fixedSize(horizontal: false, vertical: true)
+      }
     }
   }
 }

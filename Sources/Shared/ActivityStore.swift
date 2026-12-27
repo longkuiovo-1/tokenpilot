@@ -5,7 +5,27 @@ let hookEvents = ["UserPromptSubmit", "PreToolUse", "PostToolUse"]
 func fingerprint(_ text: String) -> String {
   Data(SHA256.hash(data: Data(text.utf8))).base64EncodedString()
 }
+struct ReductionCounts: Codable {
+  var calls = 0, lines = 0, before = 0, after = 0, estimated = 0
+  var savedBytes: Int { before - after }
+  mutating func add(_ other: Self) {
+    calls += other.calls
+    lines += other.lines
+    before += other.before
+    after += other.after
+    estimated += other.estimated
+  }
+}
 struct Counters: Codable {
+  var compression: ReductionCounts?
+  var overLimit: Int?
+  var reduced: ReductionCounts { compression ?? ReductionCounts() }
+  mutating func addReduction(_ value: ReductionCounts) {
+    var sum = reduced
+    sum.add(value)
+    compression = sum
+  }
+
   var prompts = 0, skipped = 0, pauses = 0, resumed = 0, bytes = 0
 }
 struct Incident: Codable, Identifiable {
@@ -13,6 +33,7 @@ struct Incident: Codable, Identifiable {
   var session: String, message: String
 }
 struct Run: Codable {
+  var preserve: Bool?
   var owner: String
   var seen: [String: String] = [:], pending: [String: String] = [:]
   var generation = UUID(), touched = Date(), retry = "", repeats = 0, lastFailure = "", failures = 0
@@ -23,6 +44,14 @@ struct ActivityData: Codable {
   var sessions: [String: Run] = [:], recent: [Incident] = []
   var daily: [String: Counters] = [:]
   var preventReads = true, stopLoops = true
+  // Optional fields preserve the 0.3 activity journal when upgrading.
+  var foldLogs: Bool?
+  var promptLimit: Int?
+  var events: [String: Date]?
+  mutating func received(_ name: String) {
+    if events == nil { events = [:] }
+    events?[name] = Date()
+  }
   static func day(_ date: Date) -> String {
     let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
     return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
@@ -36,7 +65,7 @@ struct ActivityData: Codable {
   }
   mutating func resume(_ key: String) {
     guard let run = sessions[key], run.paused != nil else { return }
-    sessions[key] = Run(owner: run.owner, generation: run.generation)
+    sessions[key] = Run(preserve: run.preserve, owner: run.owner, generation: run.generation)
     record(key, "已恢复工具执行") { $0.resumed += 1 }
   }
 }

@@ -7,6 +7,29 @@ func respond(_ value: Map) -> Never {
   exit(0)
 }
 let action = CommandLine.arguments.dropFirst().first
+if action == "status" {
+  do {
+    let data = try ActivityStore.local.read()
+    let live = Integration.current.receivedEvents(data)
+    let state =
+      Integration.current.installed ? ("已安装 · 当前配置收到 " + String(live.count) + "/3 项事件") : "未安装"
+    print("TokenPilot · " + state)
+    if Integration.current.installed {
+      for name in hookEvents { print((live.contains(name) ? "已触发   " : "待验证   ") + name) }
+    }
+    for days in [1, 7] {
+      let counts = PeriodReport(days: days, activity: data, pairs: []).counts
+      print(
+        (days == 1 ? "今日" : "近 7 天")
+          + " · 压缩 \(counts.reduced.calls) 次，折叠 \(counts.reduced.lines) 行，减少 \(counts.reduced.savedBytes) 字节，预计少输入 \(counts.reduced.estimated) tokens，拦截重复读取 \(counts.skipped) 次，暂停 \(counts.pauses) 次"
+      )
+    }
+    exit(0)
+  } catch {
+    FileHandle.standardError.write(Data("无法读取本机活动记录。\n".utf8))
+    exit(1)
+  }
+}
 if action == "install" || action == "uninstall" {
   do {
     guard let source = Bundle.main.executableURL else { throw PilotError("找不到本地程序") }

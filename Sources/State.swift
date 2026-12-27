@@ -32,6 +32,24 @@ class Notifications: NSObject, UNUserNotificationCenterDelegate {
 @MainActor final class State: ObservableObject {
   @Published var activity = ActivityData()
   @Published var linked = false
+  @Published var outdated = false
+  @Published var triggered = Set<String>()
+  private let hookSource = Bundle.main.bundleURL.appendingPathComponent(
+    "Contents/Helpers/tokenpilot-hook")
+  var hookLabel: String {
+    if !linked { return "未安装" }
+    if outdated { return "需要更新" }
+    if triggered.isEmpty { return "已安装 · 待验证" }
+    if triggered.count < hookEvents.count { return "已触发 · " + String(triggered.count) + "/3" }
+    return "已触发全部事件"
+  }
+  var hookHelp: String {
+    if !linked { return "安装后在 Codex「设置 → Hooks」或命令行 /hooks 确认信任。自动处理仅在本机进行。" }
+    if outdated { return "本机仍在使用其他版本。更新后请重启 Codex，重新检查 /hooks。" }
+    if triggered.isEmpty { return "尚未收到新事件。请在 Codex「设置 → Hooks」或命令行 /hooks 检查信任，再发一条任务。" }
+    if triggered.count < hookEvents.count { return "部分事件尚未触发。请让 Codex 读取一份项目文件，或在 /hooks 中检查剩余事件。" }
+    return "直接在 Codex 里工作即可。退出此 App 后，自动规则仍然生效。"
+  }
   @Published var days = 1
   @Published var measureOriginal = ""
   @Published var showMeasure = false
@@ -41,7 +59,17 @@ class Notifications: NSObject, UNUserNotificationCenterDelegate {
   private let pairFile = ActivityStore.local.root.appendingPathComponent("comparisons.json")
   func readActivity() {
     linked = Integration.current.installed
-    do { activity = try ActivityStore.local.read() } catch { message("本地接入记录读取失败。", true) }
+    outdated =
+      linked
+      && !FileManager.default.contentsEqual(
+        atPath: hookSource.path, andPath: Integration.current.helper.path)
+    do {
+      activity = try ActivityStore.local.read()
+      triggered = linked && !outdated ? Integration.current.receivedEvents(activity) : []
+    } catch {
+      triggered = []
+      message("本地接入记录读取失败。", true)
+    }
   }
   func control(_ change: (inout ActivityData) -> Void) {
     do {
@@ -51,10 +79,11 @@ class Notifications: NSObject, UNUserNotificationCenterDelegate {
   }
   func link(enabled: Bool) {
     do {
-      let source = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/tokenpilot-hook")
-      try Integration.current.set(enabled: enabled, source: source)
+      try Integration.current.set(enabled: enabled, source: hookSource)
       readActivity()
-      message(enabled ? "配置已写入，请重启 Codex 并在 /hooks 审阅。" : "已移除 TokenPilot 的接入配置，请重启 Codex。")
+      message(
+        enabled
+          ? "配置已写入，请重启 Codex 并在「设置 → Hooks」或命令行 /hooks 审阅。" : "已移除 TokenPilot 的接入配置，请重启 Codex。")
     } catch { message(error.localizedDescription, true) }
   }
   func saveReport() {
